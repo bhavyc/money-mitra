@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Auth;
 
 class incomeController extends Controller
 {
-    /**
+     /**
      * GET /api/incomes
      * List all incomes of authenticated user
      */
@@ -38,6 +38,7 @@ class incomeController extends Controller
             'amount'                 => 'required|numeric|min:0',
             'income_date'            => 'required|date',
             'contribution_percentage'=> 'required|numeric|min:0|max:100',
+            'loan_id'                => 'nullable|exists:loans,id',
         ]);
 
         // 1️⃣ Create Income
@@ -46,7 +47,8 @@ class incomeController extends Controller
             'source'      => $request->source,
             'amount'      => $request->amount,
             'income_date' => $request->income_date,
-            'notes'       => $request->notes
+            'notes'       => $request->notes,
+            'loan_id'     => $request->loan_id,
         ]);
 
         // 2️⃣ Automatic contribution to active savings goals

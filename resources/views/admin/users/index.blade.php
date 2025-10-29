@@ -130,9 +130,7 @@
                             @endif
                         </td>
                         <td>
-                            <a href="{{ route('admin.chat', $user->id) }}" class="btn btn-sm btn-outline-success me-1">
-                                <i class="bi bi-chat-dots"></i> Chat
-                            </a>
+                         
                             <a href="{{ route('admin.users.edit', $user->id) }}" class="btn btn-sm btn-outline-primary me-1">
                                 Update
                             </a>

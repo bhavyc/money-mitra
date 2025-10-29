@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $user->name }} | Yearly Personal Expense Analytics</title>
+    <title>{{ $user->name }} | Monthly Personal Expense Analytics</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
@@ -38,14 +38,12 @@
 </head>
 <body class="p-5">
 <div class="container">
-    <!-- Back Button -->
     <a href="{{ route('admin.users.index') }}" class="btn btn-outline-primary mb-4 px-4">
         ⬅ Back
     </a>
 
-    <!-- Title -->
     <h2 class="mb-5 text-center">
-        📊 Yearly Personal Expense Analytics <br>
+        📊 Monthly Personal Expense Analytics <br>
         <small class="text-muted">for {{ $user->name }}</small>
     </h2>
 
@@ -53,9 +51,9 @@
         <!-- Line Chart -->
         <div class="col-lg-8">
             <div class="card p-4">
-                <h5 class="mb-3">Yearly Personal Expenses</h5>
+                <h5 class="mb-3">Monthly Personal Expenses</h5>
                 <div class="chart-container">
-                    <canvas id="yearlyChart"></canvas>
+                    <canvas id="monthlyChart"></canvas>
                 </div>
             </div>
         </div>
@@ -63,8 +61,8 @@
         <!-- Pie Chart -->
         <div class="col-lg-4">
             <div class="card p-4">
-                <h5 class="mb-3">Category Breakdown (All Years)</h5>
-                @if(!empty($categoryValues))
+                <h5 class="mb-3">Category Breakdown</h5>
+                @if(count($categories) > 0)
                     <div class="chart-container" style="height: 350px;">
                         <canvas id="pieChart"></canvas>
                     </div>
@@ -77,15 +75,15 @@
 </div>
 
 <script>
-    // Line Chart (Yearly)
-    const yearlyCtx = document.getElementById('yearlyChart').getContext('2d');
-    new Chart(yearlyCtx, {
+    // Line Chart (Monthly)
+    const monthlyCtx = document.getElementById('monthlyChart').getContext('2d');
+    new Chart(monthlyCtx, {
         type: 'line',
         data: {
-            labels: @json($years),
+            labels: @json($labels),
             datasets: [{
                 label: 'Total Personal Expenses (₹)',
-                data: @json($totals),
+                data: @json($data),
                 borderColor: '#0d6efd',
                 backgroundColor: 'rgba(13, 110, 253, 0.2)',
                 fill: true,
@@ -121,24 +119,17 @@
     });
 
     // Pie Chart (Category breakdown)
-    @if(!empty($categoryValues))
+    @if(count($categories) > 0)
     const pieCtx = document.getElementById('pieChart').getContext('2d');
     new Chart(pieCtx, {
         type: 'pie',
         data: {
-            labels: @json($categories ?? []),
+            labels: @json($categories),
             datasets: [{
-                data: @json($categoryValues ?? []),
+                data: @json($categoryData),
                 backgroundColor: [
-                    '#0d6efd',
-                    '#198754',
-                    '#dc3545',
-                    '#ffc107',
-                    '#20c997',
-                    '#6f42c1',
-                    '#fd7e14',
-                    '#0dcaf0',
-                    '#adb5bd'
+                    '#0d6efd', '#198754', '#dc3545', '#ffc107', '#20c997',
+                    '#6f42c1', '#fd7e14', '#0dcaf0', '#adb5bd'
                 ],
                 borderWidth: 2
             }]

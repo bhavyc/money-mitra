@@ -85,7 +85,7 @@
       <h2 class="m-0">All Expenses</h2>
       <div class="d-flex flex-column flex-sm-row gap-2">
         <a href="{{ route('admin.dashboard') }}" class="btn btn-dashboard"> Dashboard</a>
-        <a href="{{ route('admin.expenses.create') }}" class="btn btn-light">Add New Expense</a>
+        <!-- <a href="{{ route('admin.expenses.create') }}" class="btn btn-light">Add New Expense</a> -->
       </div>
     </div>
   </div>
@@ -108,9 +108,9 @@
             <th>Amount</th>
             <th>Category</th>
             <th>Date</th>
-            <th>Status</th>
+            <!-- <th>Status</th> -->
             <th>Splits</th>
-            <th>Actions</th>
+            <!-- <th>Actions</th> -->
           </tr>
         </thead>
         <tbody>
@@ -124,11 +124,11 @@
             <td>₹{{ number_format($expense->amount, 2) }}</td>
             <td>{{ $expense->category ?? 'Personal' }}</td>
             <td>{{ \Carbon\Carbon::parse($expense->expense_date)->format('d M Y') }}</td>
-            <td>
+            <!-- <td>
               <span class="badge {{ $expense->status === 'approved' ? 'bg-success' : 'bg-warning text-dark' }}">
                 {{ ucfirst($expense->status) }}
               </span>
-            </td>
+            </td> -->
             <td>
               @if($expense->splits && $expense->splits->count())
                 <ul class="splits text-start">
@@ -143,14 +143,15 @@
                 N/A
               @endif
             </td>
-            <td>
-              <!-- <a href="{{ route('admin.expenses.edit', $expense->id) }}" class="btn btn-sm btn-outline-primary mb-1">Edit</a> -->
+            <!-- <td>
+               
+              <a href="{{ route('admin.expenses.edit', $expense->id) }}" class="btn btn-sm btn-outline-primary mb-1">Edit</a>
               <form action="{{ route('admin.expenses.destroy', $expense->id) }}" method="POST" class="d-inline">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Are you sure?')">Delete</button>
               </form>
-            </td>
+            </td> -->
           </tr>
         @empty
           <tr>

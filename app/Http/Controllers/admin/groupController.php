@@ -228,18 +228,44 @@ use Illuminate\Support\Facades\DB;
 class groupController extends Controller
 {
     // List all groups
-    public function index()
+    // public function index()
+    // {
+    //     $groups = Group::with('creator')->orderBy('budget', 'asc')->get();
+
+    //     if ($groups->isEmpty()) {
+    //         return redirect()->route('admin.groups.create')
+    //                          ->with('warning', 'No groups found. Please create one.');
+    //     }
+
+    //     return view('admin.groups.index', compact('groups'));
+    // }
+
+
+      public function index()
     {
-        $groups = Group::with('creator')->orderBy('budget', 'asc')->get();
-
-        if ($groups->isEmpty()) {
-            return redirect()->route('admin.groups.create')
-                             ->with('warning', 'No groups found. Please create one.');
-        }
-
+        $groups = Group::with('creator')          // Group banane wale ka data
+                       ->withCount('users as members_count') // Group mein kitne members hain (alias 'members_count')
+                       ->withSum('expenses', 'amount') // Group mein total kitna kharch hua
+                       ->latest()
+                       ->paginate(15);
+                       
         return view('admin.groups.index', compact('groups'));
     }
 
+    /**
+     * Display the specified group with all its details, members, and expenses.
+     */
+    public function show($id)
+    {
+        // Details page ke liye sab kuch load karein: users (members) aur expenses (with the user who paid)
+        $group = Group::with(['creator', 'users', 'expenses.user'])->findOrFail($id);
+        
+        // Calculate financial summary for the view
+        $totalSpent = $group->expenses->sum('amount');
+        $budgetLeft = $group->budget - $totalSpent;
+
+        return view('admin.groups.show', compact('group', 'totalSpent', 'budgetLeft'));
+    }
     // Show form to create group
     public function create()
     {

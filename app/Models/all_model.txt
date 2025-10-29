@@ -1,0 +1,1266 @@
+==== AdmobReport.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class AdmobReport extends Model
+{
+     protected $fillable = [
+        'user_id',
+        'impressions',
+        'clicks',
+        'estimated_earnings',
+        'report_date',
+    ];
+}
+==== Category.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Category extends Model
+{
+    protected $fillable = ['name', 'description', 'created_by'];
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function expenses()
+    {
+        return $this->hasMany(Expense::class);
+    }
+}
+
+==== Expense.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
+class Expense extends Model
+{
+    use HasFactory;
+
+    // ✅ Mass assignable fields (jo hum form se fill karte hain)
+    protected $fillable = [
+        'user_id',
+        'group_id',
+        'description',
+        'amount',
+        'expense_date',
+        'category',
+        'status',
+        'notes',
+        'loan_id',
+    ];
+
+    //  Relationship: Expense belongs to a User
+
+    // App\Models\Expense.php
+public function getExpenseTypeAttribute()
+{
+    return $this->group_id ? 'group' : 'personal';
+}
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    // ✅ Relationship: Expense may belong to a Group (or NULL if personal)
+    public function group()
+    {
+        return $this->belongsTo(Group::class);
+    }
+
+    // // ✅ Scope: Filter by status (optional, useful for admin)
+    // public function scopePending($query)
+    // {
+    //     return $query->where('status', 'pending');
+    // }
+
+    // public function scopeApproved($query)
+    // {
+    //     return $query->where('status', 'approved');
+    // }
+    public function splits()
+{
+    return $this->hasMany(Split::class);
+}
+public function category()
+{
+    return $this->belongsTo(Category::class);
+}
+  // Personal expenses → group_id NULL
+    public function scopePersonal($query)
+    {
+        return $query->whereNull('group_id');
+    }
+
+    // Group expenses → group_id NOT NULL
+    public function scopeGroup($query)
+    {
+        return $query->whereNotNull('group_id');
+    }
+
+
+      // ✅ Deleting event to update user totals
+    protected static function booted()
+    {
+        static::deleting(function ($expense) {
+
+            foreach ($expense->splits as $split) {
+                $user = $split->user;
+                if (!$user) continue;
+
+                if ($split->type === 'lent') {
+                    $user->lent_total -= $split->amount;
+                    if ($user->lent_total < 0) $user->lent_total = 0;
+                } else {
+                    $user->owed_total -= $split->amount;
+                    if ($user->owed_total < 0) $user->owed_total = 0;
+                }
+                $user->save();
+            }
+
+            // Delete all splits
+            $expense->splits()->delete();
+        });
+    }
+
+}==== Feedback.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Feedback extends Model
+{
+    protected $fillable = ['user_id', 'subject', 'message', 'admin_reply', 'status'];
+
+    public function user() {
+        return $this->belongsTo(User::class);
+    }
+}
+==== Group.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Group extends Model
+{
+    protected $fillable = ['name', 'description','budget','permanent','created_by','category','carry_forward_model','budget_left'];
+
+    public function expenses()
+    {
+        return $this->hasMany('App\Models\Expense');
+    }
+
+    public function users()
+    {
+         return $this->belongsToMany('App\Models\User', 'groups_member', 'group_id', 'user_id');
+    }
+    public function creator()
+{
+    return $this->belongsTo(User::class, 'created_by');
+}
+public function members()
+{
+    return $this->hasMany(GroupMember::class);
+}
+}
+==== GroupMember.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class GroupMember extends Model
+{
+     
+    protected $table = 'groups_member'; // Specify the table name if it's not the plural of the model name
+
+    protected $fillable = [
+        'group_id',
+        'user_id',
+    ];
+
+    public function group()
+    {
+        return $this->belongsTo(Group::class);
+    }
+
+    public function  user()
+    {
+        return $this->belongsTo(User::class);
+    }
+}
+==== Income.php ==== 
+<?php
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Income extends Model
+{
+    use HasFactory;
+
+    protected $fillable = ['user_id', 'source', 'amount', 'income_date', 'notes', 'loan_id'];
+
+    // ✅ ADD THIS: Cast amount to double/float
+    protected $casts = [
+        'amount' => 'double',
+        'income_date' => 'date',
+    ];
+
+    public function user() {
+        return $this->belongsTo(User::class);
+    }
+}==== Investment.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use App\Models\User;
+
+class Investment extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        // Common fields
+        'user_id',
+        'investment_name',
+        'type',
+        'investment_date',
+        'notes',
+        
+        // Stocks
+        'stock_symbol',
+        'number_of_shares',
+        'purchase_price_per_share',
+        'current_price_per_share',
+        'broker_name',
+        
+        // Mutual Funds
+        'fund_name',
+        'fund_house',
+        'folio_number',
+        'is_sip',
+        'number_of_units',
+        'purchase_nav',
+        'current_nav',
+        'sip_amount',
+        'sip_start_date',
+        'sip_frequency',
+        'sip_installments_completed',
+        
+        // Fixed Deposit
+        'bank_name',
+        'principal_amount',
+        'interest_rate',
+        'tenure_months',
+        'maturity_date',
+        'interest_payout_frequency',
+        'fd_number',
+        
+        // Gold
+        'gold_type',
+        'weight_in_grams',
+        'purchase_rate_per_gram',
+        'current_rate_per_gram',
+        'purity',
+        'gold_form',
+        'making_charges',
+        'platform',
+        'sgb_issue_date',
+        
+        // Real Estate
+        'property_type',
+        'property_subtype',
+        'location',
+        'area_value',
+        'area_unit',
+        'purchase_price',
+        'registration_costs',
+        'current_market_value',
+        'has_loan',
+        'loan_amount',
+        'loan_interest_rate',
+        'emi_amount',
+        'loan_start_date',
+        'loan_tenure_years',
+        'is_rented',
+        'monthly_rent',
+        'property_registration_number',
+        
+        // PPF
+        'ppf_account_number',
+        'ppf_opening_date',
+        'is_annual_contribution',
+        'annual_contribution',
+        'years_completed',
+        'current_balance',
+        'ppf_interest_rate',
+        
+        // NPS
+        'pran_number',
+        'nps_tier',
+        'contribution_frequency',
+        'contribution_amount',
+        'number_of_contributions',
+        'current_corpus_value',
+        'equity_allocation',
+        'corporate_bond_allocation',
+        'government_securities_allocation',
+        'pension_fund_manager',
+        'date_of_birth',
+        
+        // Bonds
+        'bond_type',
+        'bond_issuer',
+        'isin_code',
+        'number_of_bonds',
+        'face_value_per_bond',
+        'purchase_price_per_bond',
+        'coupon_rate',
+        'interest_payment_frequency',
+        'bond_maturity_date',
+        'current_market_price_per_bond',
+        'total_interest_received',
+        'credit_rating',
+        'is_tax_free',
+        
+        // Cryptocurrency
+        'crypto_name',
+        'crypto_symbol',
+        'number_of_coins',
+        'purchase_price_per_coin',
+        'current_price_per_coin',
+        'crypto_exchange',
+        'wallet_address',
+        'is_staking',
+        'staking_apy',
+        'staking_rewards',
+        
+        // Insurance
+        'insurance_type',
+        'insurance_company',
+        'policy_number',
+        'policy_term_years',
+        'premium_frequency',
+        'premium_amount',
+        'total_premiums_paid',
+        'sum_assured',
+        'current_fund_value',
+        'policy_start_date',
+        'bonus_declared',
+        
+        // EPF
+        'employer_name',
+        'uan_number',
+        'monthly_employee_contribution',
+        'monthly_employer_contribution',
+        'months_contributed',
+        'epf_current_balance',
+        'epf_interest_rate',
+        
+        // Recurring Deposit
+        'rd_bank_name',
+        'rd_account_number',
+        'monthly_installment',
+        'rd_tenure_months',
+        'rd_interest_rate',
+        'rd_start_date',
+        'installments_paid',
+        
+        // Others
+        'amount',
+        'current_value',
+    ];
+
+    protected $casts = [
+        // Dates
+        'investment_date' => 'date',
+        'sip_start_date' => 'date',
+        'maturity_date' => 'date',
+        'sgb_issue_date' => 'date',
+        'loan_start_date' => 'date',
+        'ppf_opening_date' => 'date',
+        'date_of_birth' => 'date',
+        'bond_maturity_date' => 'date',
+        'policy_start_date' => 'date',
+        'rd_start_date' => 'date',
+        
+        // Booleans
+        'is_sip' => 'boolean',
+        'has_loan' => 'boolean',
+        'is_rented' => 'boolean',
+        'is_annual_contribution' => 'boolean',
+        'is_tax_free' => 'boolean',
+        'is_staking' => 'boolean',
+        
+        // Integers
+        'tenure_months' => 'integer',
+        'sip_installments_completed' => 'integer',
+        'loan_tenure_years' => 'integer',
+        'years_completed' => 'integer',
+        'number_of_contributions' => 'integer',
+        'number_of_bonds' => 'integer',
+        'policy_term_years' => 'integer',
+        'months_contributed' => 'integer',
+        'rd_tenure_months' => 'integer',
+        'installments_paid' => 'integer',
+        
+        // Decimals
+        'number_of_shares' => 'decimal:4',
+        'purchase_price_per_share' => 'decimal:2',
+        'current_price_per_share' => 'decimal:2',
+        'number_of_units' => 'decimal:4',
+        'purchase_nav' => 'decimal:2',
+        'current_nav' => 'decimal:2',
+        'sip_amount' => 'decimal:2',
+        'principal_amount' => 'decimal:2',
+        'interest_rate' => 'decimal:2',
+        'weight_in_grams' => 'decimal:3',
+        'purchase_rate_per_gram' => 'decimal:2',
+        'current_rate_per_gram' => 'decimal:2',
+        'making_charges' => 'decimal:2',
+        'area_value' => 'decimal:2',
+        'purchase_price' => 'decimal:2',
+        'registration_costs' => 'decimal:2',
+        'current_market_value' => 'decimal:2',
+        'loan_amount' => 'decimal:2',
+        'loan_interest_rate' => 'decimal:2',
+        'emi_amount' => 'decimal:2',
+        'monthly_rent' => 'decimal:2',
+        'annual_contribution' => 'decimal:2',
+        'current_balance' => 'decimal:2',
+        'ppf_interest_rate' => 'decimal:2',
+        'contribution_amount' => 'decimal:2',
+        'current_corpus_value' => 'decimal:2',
+        'equity_allocation' => 'decimal:2',
+        'corporate_bond_allocation' => 'decimal:2',
+        'government_securities_allocation' => 'decimal:2',
+        'face_value_per_bond' => 'decimal:2',
+        'purchase_price_per_bond' => 'decimal:2',
+        'coupon_rate' => 'decimal:2',
+        'current_market_price_per_bond' => 'decimal:2',
+        'total_interest_received' => 'decimal:2',
+        'number_of_coins' => 'decimal:8',
+        'purchase_price_per_coin' => 'decimal:2',
+        'current_price_per_coin' => 'decimal:2',
+        'staking_apy' => 'decimal:2',
+        'staking_rewards' => 'decimal:2',
+        'premium_amount' => 'decimal:2',
+        'total_premiums_paid' => 'decimal:2',
+        'sum_assured' => 'decimal:2',
+        'current_fund_value' => 'decimal:2',
+        'bonus_declared' => 'decimal:2',
+        'monthly_employee_contribution' => 'decimal:2',
+        'monthly_employer_contribution' => 'decimal:2',
+        'epf_current_balance' => 'decimal:2',
+        'epf_interest_rate' => 'decimal:2',
+        'monthly_installment' => 'decimal:2',
+        'rd_interest_rate' => 'decimal:2',
+        'amount' => 'decimal:2',
+        'current_value' => 'decimal:2',
+    ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+}==== Loan.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
+
+class Loan extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'user_id',
+        'loan_type',
+        'party_name',
+        'principal_amount',
+        'remaining_balance',
+        'interest_rate',
+        'loan_date',
+        'due_date',
+        'status',
+        'notes',
+        'interest_type',
+        'compound_frequency',
+        'interest_application',
+        'late_fee_amount',
+        'late_fee_type',
+        'late_fee_paid',  // ✅ ADD THIS
+        'has_installments',
+        'installment_count',
+        'installment_frequency',
+        'settled_interest',
+            'settled_late_fee',
+            'settled_at',
+    ];
+
+    // ✅ FIXED: Cast dates as 'date:Y-m-d' to ensure they're serialized without time
+    protected $casts = [
+        'loan_date' => 'date:Y-m-d',
+        'due_date' => 'date:Y-m-d',
+        'principal_amount' => 'decimal:2',
+        'remaining_balance' => 'decimal:2',
+        'interest_rate' => 'decimal:2',
+        'late_fee_amount' => 'decimal:2',
+        'late_fee_paid' => 'decimal:2',  // ✅ ADD THIS
+        'has_installments' => 'boolean',
+        'installment_count' => 'integer',
+         'settled_interest' => 'decimal:2',
+    'settled_late_fee' => 'decimal:2',
+    'settled_at' => 'datetime',
+    ];
+
+    /**
+     * ✅ OVERRIDE: Custom serialization for dates to ensure YYYY-MM-DD format
+     */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    /**
+     * ✅ OPTIONAL: Custom accessor to ensure dates are always returned as Y-m-d strings
+     */
+    public function getLoanDateAttribute($value)
+    {
+        return $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
+    public function getDueDateAttribute($value)
+    {
+        return $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
+    /**
+     * Relationship to user
+     */
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Relationship to payments
+     */
+    public function payments()
+    {
+        return $this->hasMany(LoanPayment::class)->orderBy('payment_date', 'desc');
+    }
+
+    /**
+     * Relationship to installments
+     */
+    public function installments()
+    {
+        return $this->hasMany(LoanInstallment::class)->orderBy('installment_number', 'asc');
+    }
+
+    /**
+     * ✅ FIXED: Check if loan is overdue (compare dates only, no time)
+     */
+    public function isOverdue(): bool
+    {
+        if ($this->status !== 'active' || !$this->due_date) {
+            return false;
+        }
+        
+        // Compare dates at start of day (midnight)
+        $today = Carbon::today();
+        $dueDate = Carbon::parse($this->due_date)->startOfDay();
+        
+        return $today->isAfter($dueDate) && $this->remaining_balance > 0;
+    }
+
+    /**
+     * ✅ FIXED: Get days overdue (accurate calculation)
+     */
+    public function getDaysOverdueAttribute(): int
+{
+    if (!$this->isOverdue()) {
+        return 0;
+    }
+    
+    $today = Carbon::today();
+    $dueDate = Carbon::parse($this->due_date)->startOfDay();
+    
+    // ✅ SOLID: Use absolute value to ensure positive days
+    return abs($today->diffInDays($dueDate));
+}
+
+    /**
+     * ✅ NEW: Get days until due date
+     */
+    public function getDaysUntilDueAttribute(): ?int
+    {
+        if (!$this->due_date) {
+            return null;
+        }
+        
+        $today = Carbon::today();
+        $dueDate = Carbon::parse($this->due_date)->startOfDay();
+        
+        // If due date is today, return 0
+        if ($today->isSameDay($dueDate)) {
+            return 0;
+        }
+        
+        // Return negative if overdue, positive if days remaining
+        return $dueDate->diffInDays($today, false);
+    }
+
+    /**
+     * Calculate late fee
+     */
+public function calculateLateFee(): float
+{
+    if (!$this->isOverdue() || $this->late_fee_amount <= 0) {
+        return 0.0;
+    }
+
+    $totalLateFee = match($this->late_fee_type) {
+        'fixed' => (float) $this->late_fee_amount,
+        'percentage' => ($this->principal_amount * $this->late_fee_amount) / 100, // ✅ FIXED
+        'daily' => $this->late_fee_amount * $this->days_overdue,
+        default => (float) $this->late_fee_amount,
+    };
+    
+    // ✅ Subtract what's already been paid
+    $unpaidLateFee = $totalLateFee - $this->late_fee_paid;
+    
+    return ceil(max(0, $unpaidLateFee));
+}
+
+    /**
+ * Get total interest for this loan
+ */
+public function getTotalInterestAttribute(): float
+{
+    // ✅ If settled, return the stored snapshot value
+    if ($this->status === 'completed' && $this->settled_interest !== null) {
+        return ceil($this->settled_interest);
+    }
+
+    // ✅ Otherwise calculate dynamically for active loans
+    if ($this->interest_rate <= 0) {
+        return 0.0;
+    }
+
+    // Calculate duration correctly
+    $loanDate = Carbon::parse($this->loan_date)->startOfDay();
+    
+    if ($this->due_date) {
+        // If due date is set, use it as end date
+        $endDate = Carbon::parse($this->due_date)->startOfDay();
+    } else {
+        // If no due date, use today or completion date
+        $endDate = $this->status === 'completed' && $this->updated_at
+            ? Carbon::parse($this->updated_at)->startOfDay()
+            : Carbon::today();
+    }
+    
+    // Use absolute value to ensure positive duration
+    $days = abs($loanDate->diffInDays($endDate));
+    
+    $years = $days / 365.0;
+    $rate = $this->interest_rate / 100;
+    $baseAmount = $this->principal_amount;
+
+    // Calculate based on interest type
+    if ($this->interest_type === 'compound') {
+        $n = match($this->compound_frequency) {
+            'monthly' => 12,
+            'quarterly' => 4,
+            'yearly' => 1,
+            default => 12,
+        };
+        
+        $amount = $baseAmount * pow((1 + $rate / $n), $n * $years);
+        $interest = $amount - $baseAmount;
+    } else {
+        // Simple interest: P × R × T
+        $interest = $baseAmount * $rate * $years;
+    }
+    
+    // Round UP (ceiling) - matches Flutter's ceilToDouble()
+    return ceil($interest);
+}
+
+/**
+ * Get TOTAL late fees ever accumulated for this loan
+ */
+public function getTotalLateFeeAttribute(): float
+{
+    // ✅ If settled, return the stored snapshot value
+    if ($this->status === 'completed' && $this->settled_late_fee !== null) {
+        return ceil($this->settled_late_fee);
+    }
+
+    // ✅ Otherwise calculate dynamically for active loans
+    if (!$this->due_date || $this->late_fee_amount <= 0) {
+        return 0.0;
+    }
+
+    $today = Carbon::today();
+    $dueDate = Carbon::parse($this->due_date)->startOfDay();
+    $daysLate = $today->diffInDays($dueDate, false); // negative if overdue
+    
+    // Not overdue yet (future or today)
+    if ($daysLate >= 0) {
+        return 0.0;
+    }
+    
+    // Calculate total accumulated late fee
+    $totalLateFee = match($this->late_fee_type) {
+        'fixed' => (float) $this->late_fee_amount,
+        'percentage' => ($this->principal_amount * $this->late_fee_amount) / 100,
+        'daily' => $this->late_fee_amount * abs($daysLate),
+        default => (float) $this->late_fee_amount,
+    };
+    
+    return ceil($totalLateFee);
+}
+
+
+
+    /**
+     * Get total amount due (including late fees)
+     */
+    public function getTotalAmountDueAttribute(): float
+{
+    return $this->remaining_balance + $this->total_interest + $this->calculateLateFee();
+}
+
+    /**
+     * ✅ APPEND: Add computed attributes to JSON response
+     */
+    protected $appends = [
+    'days_overdue',
+    'days_until_due',
+    'total_interest',
+    'total_amount_due',
+    'total_late_fee',  // ✅ ADD THIS
+];
+}==== LoanInstallment.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
+
+class LoanInstallment extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'loan_id',
+        'installment_number',
+        'amount',
+        'due_date',
+        'status',
+        'paid_date',
+        'paid_amount',
+        'notes',
+    ];
+
+    // ✅ FIXED: Cast dates as 'date:Y-m-d' to ensure they're serialized without time
+    protected $casts = [
+        'due_date' => 'date:Y-m-d',
+        'paid_date' => 'date:Y-m-d',
+        'amount' => 'decimal:2',
+        'paid_amount' => 'decimal:2',
+        'installment_number' => 'integer',
+    ];
+
+    /**
+     * ✅ OVERRIDE: Custom serialization for dates to ensure YYYY-MM-DD format
+     */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    /**
+     * ✅ OPTIONAL: Custom accessors to ensure dates are always returned as Y-m-d strings
+     */
+    public function getDueDateAttribute($value)
+    {
+        return $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
+    public function getPaidDateAttribute($value)
+    {
+        return $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
+    /**
+     * Relationship to loan
+     */
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
+    }
+
+    /**
+     * ✅ FIXED: Check if installment is overdue (compare dates only)
+     */
+    public function isOverdue(): bool
+    {
+        if ($this->status === 'paid') {
+            return false;
+        }
+        
+        $today = Carbon::today();
+        $dueDate = Carbon::parse($this->due_date)->startOfDay();
+        
+        return $today->isAfter($dueDate);
+    }
+
+    /**
+     * ✅ FIXED: Get days overdue (accurate calculation)
+     */
+    public function getDaysOverdueAttribute(): int
+    {
+        if (!$this->isOverdue()) {
+            return 0;
+        }
+        
+        $today = Carbon::today();
+        $dueDate = Carbon::parse($this->due_date)->startOfDay();
+        
+        return $today->diffInDays($dueDate);
+    }
+
+    /**
+     * Get remaining amount for this installment
+     */
+    public function getRemainingAmountAttribute(): float
+    {
+        if ($this->status === 'paid') {
+            return 0.0;
+        }
+        return $this->amount - ($this->paid_amount ?? 0.0);
+    }
+
+    /**
+     * Boot method to auto-update status
+     */
+    protected static function boot()
+    {
+        parent::boot();
+
+        // Auto-update status to overdue when checking
+        static::retrieved(function ($installment) {
+            if ($installment->status === 'pending' && $installment->isOverdue()) {
+                $installment->status = 'overdue';
+                $installment->saveQuietly();
+            }
+        });
+    }
+
+    /**
+     * ✅ APPEND: Add computed attributes to JSON response
+     */
+    protected $appends = [
+        'days_overdue',
+        'remaining_amount',
+    ];
+}==== LoanPayment.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
+
+class LoanPayment extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'loan_id',
+        'amount',
+        'payment_date',
+        'notes',
+    ];
+
+    // ✅ FIXED: Cast dates as 'date:Y-m-d' to ensure they're serialized without time
+    protected $casts = [
+        'payment_date' => 'date:Y-m-d',
+        'amount' => 'decimal:2',
+    ];
+
+    /**
+     * ✅ OVERRIDE: Custom serialization for dates to ensure YYYY-MM-DD format
+     */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    /**
+     * ✅ OPTIONAL: Custom accessor to ensure date is always returned as Y-m-d string
+     */
+    public function getPaymentDateAttribute($value)
+    {
+        return $value ? Carbon::parse($value)->format('Y-m-d') : null;
+    }
+
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
+    }
+}==== Message.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Message extends Model
+{
+    // --- UPDATE THIS LINE ---
+    protected $fillable = ['sender_id', 'receiver_id', 'message', 'support_ticket_id'];
+
+    public function sender() {
+        return $this->belongsTo(User::class, 'sender_id');
+    }
+
+    public function receiver() {
+        return $this->belongsTo(User::class, 'receiver_id');
+    }
+
+    // --- ADD THIS RELATIONSHIP ---
+    public function supportTicket()
+    {
+        return $this->belongsTo(SupportTicket::class);
+    }
+}==== Saving.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use App\Models\SavingsContribution;
+use App\Models\User;
+
+class Saving extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'user_id', 
+        'goal_name', 
+        'target_amount', 
+        'current_amount', 
+        'target_month', 
+        'status',
+        // New fields from migration
+        'category',
+        'starting_amount',
+        'contribution_frequency',
+        'priority',
+        'reminder_enabled',
+        'reminder_day',
+    ];
+
+    protected $casts = [
+        'target_amount' => 'decimal:2',
+        'current_amount' => 'decimal:2',
+        'starting_amount' => 'decimal:2',
+        'reminder_enabled' => 'boolean',
+        'reminder_day' => 'integer',
+    ];
+
+    public function contributions()
+    {
+        return $this->hasMany(SavingsContribution::class, 'goal_id');
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function toArray()
+    {
+        $array = parent::toArray();
+        
+        // Ensure contributions are formatted if loaded
+        if (isset($array['contributions']) && is_array($array['contributions'])) {
+            $array['contributions'] = array_map(function($contribution) {
+                if (is_array($contribution) && isset($contribution['date'])) {
+                    return $contribution;
+                }
+                return $contribution;
+            }, $array['contributions']);
+        }
+        
+        return $array;
+    }
+}==== SavingsContribution.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class SavingsContribution extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'goal_id', 'user_id', 'amount', 'date', 'note'
+    ];
+
+    // ✅ Cast as 'date' not 'datetime'
+    protected $casts = [
+        'date' => 'date',
+        'amount' => 'decimal:2',
+    ];
+
+    // ✅ Customize date serialization to ensure Y-m-d format
+    protected $dateFormat = 'Y-m-d';
+
+    public function goal()
+    {
+        return $this->belongsTo(Saving::class, 'goal_id');
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    // ✅ Override toArray to ensure consistent date format
+    public function toArray()
+    {
+        $array = parent::toArray();
+        
+        if (isset($array['date']) && $this->date) {
+            $array['date'] = $this->date->format('Y-m-d');
+        }
+        
+        return $array;
+    }
+}==== Split.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Split extends Model
+{
+    protected $fillable = [
+        'expense_id',
+        'user_id',
+        'amount',
+        'type',
+        'method',   
+    'value'  
+    ];
+
+    public function expense()
+    {
+        return $this->belongsTo(Expense::class);
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+}
+==== SupportTicket.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class SupportTicket extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'user_id',
+        'subject',
+        'status',
+    ];
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function messages()
+    {
+        return $this->hasMany(Message::class)->orderBy('created_at', 'asc');
+    }
+
+    // Accessor to get the last message for display on the ticket list
+    public function getLatestMessageAttribute()
+    {
+        return $this->messages()->latest()->first();
+    }
+}==== User.php ==== 
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
+use Carbon\Carbon;
+
+class User extends Authenticatable
+{
+    use HasApiTokens, HasFactory, Notifiable;
+
+    /**
+     * The attributes that are mass assignable.
+     */
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+        'role',
+        'lent_total',
+        'owed_total',
+        'phone_number',
+        'firebase_uid',
+        'dob',
+        'budget',
+        'gender',
+        'occupation',
+        'country',
+        'city',
+        'financial_goal',
+        'personal_budget',
+        'budget_left',
+    ];
+
+    /**
+     * The attributes that should be hidden for serialization.
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    /**
+     * ✅ FIXED: The attributes that should be cast.
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'budget' => 'array',
+            'dob' => 'date', // ✅ This will handle the conversion automatically
+            'lent_total' => 'decimal:2',
+            'owed_total' => 'decimal:2',
+        ];
+    }
+
+    /**
+     * ✅ OVERRIDE: Custom serialization for dates to ensure YYYY-MM-DD format
+     */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    // ✅ REMOVED: getDobAttribute() - Let Laravel's casting handle it
+
+    // ------------------- RELATIONS -------------------
+
+    public function expenses()
+    {
+        return $this->hasMany(Expense::class);
+    }
+
+    public function groups()
+    {
+        return $this->belongsToMany(Group::class, 'groups_member', 'user_id', 'group_id')
+                    ->withTimestamps();
+    }
+
+    public function splits()
+    {
+        return $this->hasMany(Split::class);
+    }
+
+    public function savings()
+    {
+        return $this->hasMany(\App\Models\Saving::class);
+    }
+
+    public function incomes()
+    {
+        return $this->hasMany(\App\Models\Income::class);
+    }
+
+    public function investments()
+    {
+        return $this->hasMany(\App\Models\Investment::class);
+    }
+
+    public function loans()
+    {
+        return $this->hasMany(\App\Models\Loan::class);
+    }
+
+    // ------------------- HELPERS -------------------
+
+    public function updateTotals()
+    {
+        // Calculate lent total
+        $this->lent_total = $this->splits()
+            ->where('type', 'lent')
+            ->sum('amount');
+
+        // Calculate owed total
+        $this->owed_total = $this->splits()
+            ->where('type', 'owed')
+            ->sum('amount');
+
+        $this->save();
+    }
+}

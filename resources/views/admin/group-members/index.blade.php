@@ -62,9 +62,9 @@
     <a href="{{ route('admin.dashboard') }}" class="btn btn-outline-primary">
        Dashboard
     </a>
-    <a href="{{ route('admin.group-members.create') }}" class="btn btn-success shadow-sm">
+    <!-- <a href="{{ route('admin.group-members.create') }}" class="btn btn-success shadow-sm">
        Add Group Member
-    </a>
+    </a> -->
   </div>
 </div>
 

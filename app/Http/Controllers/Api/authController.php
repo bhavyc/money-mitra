@@ -13,12 +13,19 @@ use Illuminate\Validation\Rule;
 class AuthController extends Controller
 {
     // ✅ Helper method to format user response with date-only DOB
+     // ✅ Helper method to format user response with date-only DOB
     private function formatUserResponse($user)
     {
         $userArray = $user->toArray();
         // Force DOB to be date-only format (Y-m-d) without timezone
         if (isset($userArray['dob']) && $user->dob) {
-            $userArray['dob'] = $user->dob->format('Y-m-d');
+            // ✅ FIX: Handle both Carbon objects and string dates
+            if ($user->dob instanceof \Carbon\Carbon) {
+                $userArray['dob'] = $user->dob->format('Y-m-d');
+            } else {
+                // If it's already a string, just use it as-is (or parse it if needed)
+                $userArray['dob'] = date('Y-m-d', strtotime($user->dob));
+            }
         }
         return $userArray;
     }
@@ -114,40 +121,43 @@ class AuthController extends Controller
     }
 
     public function updateProfile(Request $request) 
-    { 
-        $user = $request->user(); 
- 
-        $request->validate([ 
-            'name'          => 'sometimes|required|string|max:255', 
-            'phone_number'  => ['sometimes', 'required', 'string', 'max:10', Rule::unique('users')->ignore($user->id)], 
-            'dob'           => 'sometimes|required|date_format:Y-m-d', 
-            'country'       => 'sometimes|required|string|max:100', 
-            'city'          => 'sometimes|required|string|max:100', 
-            'financial_goal'=> ['sometimes', 'required', Rule::in(['General Savings', 'Pay off Debt', 'Invest', 'Vacation', 'Large Purchase'])], 
-            'gender'        => ['sometimes', 'required', Rule::in(['Male', 'Female', 'Other', 'male', 'female', 'other'])], 
-            'occupation'    => 'sometimes|required|string|max:255', 
-        ]); 
- 
-        // Get all request data
-        $data = $request->all();
-        
-        // ✅ Normalize gender to capitalized format before saving
-        if (isset($data['gender'])) {
-            $data['gender'] = ucfirst(strtolower($data['gender']));
-        }
-        
-        // Update user with normalized data
-        $user->update($data); 
-        
-        // ✅ Refresh user to get updated data
-        $user->refresh();
- 
-        return response()->json([ 
-            'status' => true, 
-            'message' => 'Profile updated successfully', 
-            'user' => $this->formatUserResponse($user) // ✅ Format user response
-        ]); 
+{ 
+    $user = $request->user(); 
+
+    $request->validate([ 
+        'name'          => 'sometimes|required|string|max:255', 
+        'phone_number'  => ['sometimes', 'required', 'string', 'max:10', Rule::unique('users')->ignore($user->id)], 
+        'dob'           => 'sometimes|required|date_format:Y-m-d', 
+        'country'       => 'sometimes|required|string|max:100', 
+        'city'          => 'sometimes|required|string|max:100', 
+        'financial_goal'=> ['sometimes', 'required', Rule::in(['General Savings', 'Pay off Debt', 'Invest', 'Vacation', 'Large Purchase'])], 
+        'gender'        => ['sometimes', 'required', Rule::in(['Male', 'Female', 'Other', 'male', 'female', 'other'])], 
+        'occupation'    => 'sometimes|required|string|max:255',
+        'avatar_config' => 'sometimes|nullable|array', // ✅ ADD THIS
+        'avatar_config.style' => 'sometimes|nullable|string', // ✅ ADD THIS
+        'avatar_config.seed' => 'sometimes|nullable|string', // ✅ ADD THIS
+    ]); 
+
+    // Get all request data
+    $data = $request->all();
+    
+    // Normalize gender to capitalized format before saving
+    if (isset($data['gender'])) {
+        $data['gender'] = ucfirst(strtolower($data['gender']));
     }
+    
+    // Update user with normalized data
+    $user->update($data); 
+    
+    // Refresh user to get updated data
+    $user->refresh();
+
+    return response()->json([ 
+        'status' => true, 
+        'message' => 'Profile updated successfully', 
+        'user' => $this->formatUserResponse($user)
+    ]); 
+}
 
     public function lookupByPhone(Request $request)
     { 
@@ -195,44 +205,48 @@ class AuthController extends Controller
     }
 
     public function createProfile(Request $request)
-    {
-        $request->validate([
-            'firebase_uid' => 'required|string|unique:users,firebase_uid',
-            'email' => 'required|email|unique:users,email',
-            'name' => 'required|string|max:255',
-            'phone_number' => 'required|string|max:10|unique:users',
-            'dob' => 'required|date_format:Y-m-d',
-            'country' => 'required|string|max:100',
-            'city' => 'required|string|max:100',
-            'financial_goal'=> 'required|in:General Savings,Pay off Debt,Invest,Vacation,Large Purchase',
-            'gender' => 'required|in:Male,Female,Other',
-            'occupation' => 'required|string|max:255',
-        ]);
+{
+    $request->validate([
+        'firebase_uid' => 'required|string|unique:users,firebase_uid',
+        'email' => 'required|email|unique:users,email',
+        'name' => 'required|string|max:255',
+        'phone_number' => 'required|string|max:10|unique:users',
+        'dob' => 'required|date_format:Y-m-d',
+        'country' => 'required|string|max:100',
+        'city' => 'required|string|max:100',
+        'financial_goal'=> 'required|in:General Savings,Pay off Debt,Invest,Vacation,Large Purchase',
+        'gender' => 'required|in:Male,Female,Other',
+        'occupation' => 'required|string|max:255',
+        'avatar_config' => 'nullable|array', // ✅ ADD THIS
+        'avatar_config.style' => 'nullable|string', // ✅ ADD THIS
+        'avatar_config.seed' => 'nullable|string', // ✅ ADD THIS
+    ]);
 
-        $user = User::create([
-            'firebase_uid' => $request->firebase_uid,
-            'email' => $request->email,
-            'name' => $request->name,
-            'phone_number' => $request->phone_number,
-            'dob' => $request->dob,
-            'country' => $request->country,
-            'city' => $request->city,
-            'financial_goal'=> $request->financial_goal,
-            'gender' => $request->gender,
-            'occupation' => $request->occupation,
-            'role' => 'user',
-            'password' => Hash::make(Str::random(16)),
-        ]);
+    $user = User::create([
+        'firebase_uid' => $request->firebase_uid,
+        'email' => $request->email,
+        'name' => $request->name,
+        'phone_number' => $request->phone_number,
+        'dob' => $request->dob,
+        'country' => $request->country,
+        'city' => $request->city,
+        'financial_goal'=> $request->financial_goal,
+        'gender' => $request->gender,
+        'occupation' => $request->occupation,
+        'avatar_config' => $request->avatar_config, // ✅ ADD THIS
+        'role' => 'user',
+        'password' => Hash::make(Str::random(16)),
+    ]);
 
-        $token = $user->createToken('API Token')->plainTextToken;
+    $token = $user->createToken('API Token')->plainTextToken;
 
-        return response()->json([
-            'status' => true,
-            'message' => 'Profile created successfully',
-            'token' => $token,
-            'user' => $this->formatUserResponse($user) // ✅ Format user response
-        ], 201);
-    }
+    return response()->json([
+        'status' => true,
+        'message' => 'Profile created successfully',
+        'token' => $token,
+        'user' => $this->formatUserResponse($user)
+    ], 201);
+}
 
     public function checkProfileByFirebaseUid(Request $request, $firebase_uid)
     {
@@ -245,6 +259,10 @@ class AuthController extends Controller
             ], 404);
         }
 
-        return response()->json($this->formatUserResponse($user), 200); // ✅ Format user response
+        // ✅ FIX: Wrap the response properly with status field
+        return response()->json([
+            'status' => true,
+            'user' => $this->formatUserResponse($user)
+        ], 200);
     }
 }

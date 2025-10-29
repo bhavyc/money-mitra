@@ -1,0 +1,656 @@
+==== apis.blade.php ==== 
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Documentation</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet">
+</head>
+
+<body>
+  <nav class="navbar navbar-expand-lg navbar-dark bg-success">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="#">Admin Panel</a>
+    </div>
+  </nav>
+
+  <div class="container-fluid mt-4">
+    <h2 class="mb-4">API Documentation</h2>
+
+    <div class="accordion" id="apiAccordion">
+
+      <!-- Auth APIs -->
+      <div class="accordion-item">
+        <h2 class="accordion-header" id="authHeading">
+          <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#authCollapse" aria-expanded="true" aria-controls="authCollapse">
+             Authentication APIs
+          </button>
+        </h2>
+        <div id="authCollapse" class="accordion-collapse collapse show" aria-labelledby="authHeading" data-bs-parent="#apiAccordion">
+          <div class="accordion-body">
+            <ul>
+              <li>POST /api/register</li>
+              <li>POST /api/login</li>
+              <li>POST /api/logout</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- User APIs -->
+      <div class="accordion-item">
+        <h2 class="accordion-header" id="userHeading">
+          <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#userCollapse" aria-expanded="false" aria-controls="userCollapse">
+              User APIs
+          </button>
+        </h2>
+        <div id="userCollapse" class="accordion-collapse collapse" aria-labelledby="userHeading" data-bs-parent="#apiAccordion">
+          <div class="accordion-body">
+            <ul>
+              <li>POST /api/users</li>
+              <li>POST /api/users/{id}</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Group APIs -->
+      <div class="accordion-item">
+        <h2 class="accordion-header" id="groupHeading">
+          <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#groupCollapse" aria-expanded="false" aria-controls="groupCollapse">
+              Group APIs
+          </button>
+        </h2>
+        <div id="groupCollapse" class="accordion-collapse collapse" aria-labelledby="groupHeading" data-bs-parent="#apiAccordion">
+          <div class="accordion-body">
+            <ul>
+              <li>GET /api/groups</li>
+              <li>POST /api/groups</li>
+              <li>GET /api/groups/{id}</li>
+              <li>PUT /api/groups/{id}</li>
+              <li>DELETE /api/groups/{id}</li>
+              <li>GET /api/my-groups</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expense APIs -->
+      <div class="accordion-item">
+        <h2 class="accordion-header" id="expenseHeading">
+          <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#expenseCollapse" aria-expanded="false" aria-controls="expenseCollapse">
+              Expense APIs
+          </button>
+        </h2>
+        <div id="expenseCollapse" class="accordion-collapse collapse" aria-labelledby="expenseHeading" data-bs-parent="#apiAccordion">
+          <div class="accordion-body">
+            <ul>
+              <li>GET /api/expenses</li>
+              <li>POST /api/expenses</li>
+              <li>GET /api/expenses/{id}</li>
+              <li>PUT /api/expenses/{id}</li>
+              <li>DELETE /api/expenses/{id}</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dashboard API -->
+      <div class="accordion-item">
+        <h2 class="accordion-header" id="dashboardHeading">
+          <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#dashboardCollapse" aria-expanded="false" aria-controls="dashboardCollapse">
+             Dashboard API
+          </button>
+        </h2>
+        <div id="dashboardCollapse" class="accordion-collapse collapse" aria-labelledby="dashboardHeading" data-bs-parent="#apiAccordion">
+          <div class="accordion-body">
+            <ul>
+              <li>GET /api/dashboard/summary</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>
+==== chat.blade.php ==== 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Chat with User</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <style>
+        #chat-box { height: 400px; overflow-y: scroll; border: 1px solid #ccc; padding: 10px; }
+        .message { margin-bottom: 10px; }
+        .message.me { text-align: right; color: blue; }
+        .message.user { text-align: left; color: green; }
+    </style>
+</head>
+<body>
+<div class="container mt-4">
+    <h3>Chat with User: {{ $user->name }}</h3>
+    <div id="chat-box"></div>
+
+    <form id="chat-form" class="mt-3">
+        <input type="hidden" id="receiver_id" value="{{ $user->id }}">
+        <div class="input-group">
+            <input type="text" id="message" class="form-control" placeholder="Type message...">
+            <button type="submit" class="btn btn-primary">Send</button>
+        </div>
+    </form>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<!-- <script>
+let receiverId = "{{ $user->id }}";
+let myId = {{ Auth::guard('admin')->id() }};
+let csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+function loadMessages() {
+    $.get("/admin/messages/" + receiverId, function(data) {
+        $("#chat-box").html('');
+        data.forEach(msg => {
+            let cls = msg.sender_id == myId ? 'me' : 'user';
+            let sender = msg.sender_id == myId ? 'Me' : 'User';
+            $("#chat-box").append(`<div class="message ${cls}"><b>${sender}:</b> ${msg.message}</div>`);
+        });
+        $("#chat-box").scrollTop($("#chat-box")[0].scrollHeight);
+    });
+}
+
+// Load messages every 1 second
+loadMessages();
+setInterval(loadMessages, 1000);
+
+$("#chat-form").submit(function(e){
+    e.preventDefault();
+    let message = $("#message").val();
+    if(message.trim() == '') return;
+
+    $.post("/admin/messages", {
+        receiver_id: receiverId,
+        message: message,
+        _token: csrfToken
+    }, function(){
+        $("#message").val('');
+        loadMessages();
+    });
+});
+</script> -->
+<script>
+let receiverId = "{{ $user->id }}";        // User ID
+let myId = {{ Auth::guard('admin')->id() }}; // Logged-in admin ID
+let csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+function loadMessages() {
+    $.get("/admin/messages/" + receiverId, function(data) {
+        $("#chat-box").html('');
+        data.forEach(msg => {    
+            let cls = msg.sender_id == myId ? 'me' : 'user';
+            let sender = msg.sender_id == myId ? 'Me' : 'User';
+            $("#chat-box").append(`<div class="message ${cls}"><b>${sender}:</b> ${msg.message}</div>`);
+        });
+        $("#chat-box").scrollTop($("#chat-box")[0].scrollHeight);
+    });
+}
+
+loadMessages();
+setInterval(loadMessages, 1000);
+
+$("#chat-form").submit(function(e){
+    e.preventDefault();
+    let message = $("#message").val();
+    if(message.trim() == '') return;
+
+    $.post("/admin/messages", {
+        receiver_id: receiverId,
+        message: message,
+        _token: csrfToken
+    }, function(){
+        $("#message").val('');
+        loadMessages();
+    });
+});
+    
+
+
+
+</script>
+
+
+</body>
+</html>
+==== dashboard.blade.php ==== 
+@php
+    $errors = $errors ?? session('errors') ?? new \Illuminate\Support\ViewErrorBag;
+@endphp
+<!DOCTYPE html>
+<html lang="{{ app()->getLocale() }}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>@lang('Admin Dashboard')</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet"/>
+  <style>
+    body { background: linear-gradient(135deg, #e8f5e9, #f1f8e9); font-family: 'Segoe UI', sans-serif; overflow-x: hidden; }
+    .sidebar { width: 260px; height: 100vh; position: fixed; top: 0; left: 0; background: linear-gradient(to bottom, #2e7d32, #66bb6a); padding-top: 60px; box-shadow: 2px 0 12px rgba(0,0,0,0.1); }
+    .sidebar a { display: flex; align-items: center; gap: 10px; padding: 14px 24px; color: #e8f5e9; text-decoration: none; transition: all 0.3s ease; }
+    .sidebar a i { font-size: 18px; transition: transform 0.3s ease; }
+    .sidebar a:hover, .sidebar a.active { background-color: rgba(255,255,255,0.1); color: #fff; border-left: 5px solid #a5d6a7; padding-left: 30px; }
+    .sidebar a:hover i { transform: scale(1.1); }
+    .navbar { background: linear-gradient(to right, #ffffff, #e8f5e9); border-bottom: 1px solid #c8e6c9; z-index: 1050; }
+    .content { padding: 30px; margin-top: 70px; }
+    @media (min-width: 768px) { .content { margin-left: 260px; } }
+    .card { border: none; border-radius: 16px; background: linear-gradient(145deg, #ffffff, #dcedc8); box-shadow: 0 6px 20px rgba(0,0,0,0.05); transition: transform 0.4s ease, box-shadow 0.4s ease; animation: fadeIn 0.8s ease-in-out; }
+    .card:hover { transform: translateY(-5px) scale(1.015); box-shadow: 0 14px 28px rgba(0,0,0,0.08); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    .card h4 { color: #2e7d32; font-weight: bold; }
+    .card small { color: #555; }
+    h6 { font-weight: 600; margin-bottom: 16px; color: #2e7d32; }
+    canvas { background-color: #fff; border-radius: 12px; padding: 10px; }
+    .sidebar select { display: block; padding: 10px 15px; color: #fff; background-color: #388e3c; border: none; width: 100%; text-align: left; border-left: 4px solid transparent; background-image: url('data:image/svg+xml;charset=UTF-8,<svg fill="%23ffffff" height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M7 10l5 5 5-5z"/></svg>'); background-repeat: no-repeat; background-position: right 10px center; background-size: 16px; padding-right: 30px; font-size: 16px; cursor: pointer; }
+    .sidebar select:hover, .sidebar select:focus { background-color: #2e7d32; border-left: 4px solid #a5d6a7; outline: none; }
+  </style>
+</head>
+<body>
+
+<!-- Desktop Sidebar -->
+<div class="sidebar d-none d-md-block">
+  <!-- <a href="/admin/analytics" class="active"><i class="bi bi-bar-chart"></i> @lang('messages.Analytics')</a> -->
+  <a href="/admin/users"><i class="bi bi-people"></i> @lang('messages.Users')</a>
+  <a href="/admin/expenses"><i class="bi bi-wallet2"></i> @lang('messages.Expenses')</a>
+  <a href="/admin/groups"><i class="bi bi-collection"></i> @lang('messages.Groups')</a>
+  <a href="/admin/group-members"><i class="bi bi-person-lines-fill"></i> @lang('messages.Group Members')</a>
+  <a href="{{ route('reports.index') }}"><i class="bi bi-file-earmark-text"></i> @lang('messages.Reports')</a>
+  <a href="/admin/apis"><i class="bi bi-code-slash"></i> @lang('messages.APIs')</a>
+  <a href="{{ route('investments.index') }}"><i class="bi bi-currency-dollar"></i> Investments</a>
+  <a href="{{ route('admin.loans.index') }}"><i class="bi bi-bank"></i> Loans</a>
+  <!-- <form method="GET" action="{{ route('change.language') }}">
+    <select name="lang" onchange="this.form.submit()">
+        <option value="en" {{ app()->getLocale() === 'en' ? 'selected' : '' }}>English</option>
+        <option value="hi" {{ app()->getLocale() === 'hi' ? 'selected' : '' }}>Hindi</option>
+    </select>
+  </form> -->
+</div>
+
+<!-- Mobile Sidebar -->
+<div class="offcanvas offcanvas-start d-md-none" tabindex="-1" id="mobileSidebar">
+  <div class="offcanvas-header">
+    <h5 class="offcanvas-title text-success">@lang('messages.Admin Panel')</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+  </div>
+  <div class="offcanvas-body p-0">
+    <div class="sidebar bg-transparent h-100">
+      <!-- <a href="/admin/analytics" class="active"><i class="bi bi-bar-chart"></i> @lang('messages.Analytics')</a> -->
+      <a href="/admin/users"><i class="bi bi-people"></i> @lang('messages.Users')</a>
+      <a href="/admin/expenses"><i class="bi bi-wallet2"></i> @lang('messages.Expenses')</a>
+      <a href="/admin/groups"><i class="bi bi-collection"></i> @lang('messages.Groups')</a>
+      <a href="/admin/group-members"><i class="bi bi-person-lines-fill"></i> @lang('messages.Group Members')</a>
+      <a href="{{ route('reports.index') }}"><i class="bi bi-file-earmark-text"></i> @lang('messages.Reports')</a>
+      <a href="/admin/apis"><i class="bi bi-code-slash"></i> @lang('messages.APIs')</a>
+      <a href="{{ route('investments.index') }}"><i class="bi bi-currency-dollar"></i> @lang('messages.Investments')</a>
+      <a href="{{ route('admin.loans.index') }}"><i class="bi bi-bank"></i> Loans</a>
+      <!-- <form method="GET" action="{{ route('change.language') }}">
+        <select name="lang" id="country1" onchange="this.form.submit()">
+          <option value="en" {{ app()->getLocale() === 'en' ? 'selected' : '' }}>English</option>
+          <option value="hi" {{ app()->getLocale() === 'hi' ? 'selected' : '' }}>Hindi</option>
+        </select>
+      </form> -->
+    </div>
+  </div>
+</div>
+
+<!-- Navbar -->
+<nav class="navbar fixed-top shadow-sm px-3">
+  <div class="container-fluid">
+    <button class="btn btn-outline-success d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar">
+      <i class="bi bi-list"></i>
+    </button>
+    <div class="ms-auto d-flex align-items-center gap-3">
+      <span class="fw-semibold text-success">👤 {{ Auth::guard('admin')->user()->name ?? 'Admin' }}</span>
+      <form method="GET" action="{{ route('admin.logout') }}">
+        @csrf
+        <button type="submit" class="btn btn-outline-success btn-sm">
+          <i class="bi bi-box-arrow-right"></i> @lang('Logout')
+        </button>
+      </form>
+    </div>
+  </div>
+</nav>
+
+<!-- Content -->
+<div class="content">
+
+  <!-- Display Errors -->
+  @if($errors->any())
+    <div class="alert alert-danger">
+      <ul class="mb-0">
+        @foreach($errors->all() as $error)
+          <li>{{ $error }}</li>
+        @endforeach
+      </ul>
+    </div>
+  @endif
+
+  <div class="row g-4 mb-4">
+    <div class="col-sm-6 col-lg-3">
+      <div class="card p-4 text-center">
+        <small class="text-muted">@lang('messages.Total Users')</small>
+        <h4>{{ $totalUsers }}</h4>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card p-4 text-center">
+        <small class="text-muted">@lang('messages.Total Expenses')</small>
+        <h4>{{ number_format($totalExpenses) }}</h4>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card p-4 text-center">
+        <small class="text-muted">@lang('messages.Groups')</small>
+        <h4>{{ $totalGroups }}</h4>
+      </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+      <div class="card p-4 text-center">
+        <small class="text-muted">@lang('messages.Active Splits')</small>
+        <h4>{{ $totalSplits }}</h4>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card p-4">
+        <h6>📈 @lang('messages.Expense Trend')</h6>
+        <canvas id="lineChart"></canvas>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card p-4">
+        <h6>📊 @lang('messages.Category Breakdown')</h6>
+        <canvas id="pieChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  const lineCtx = document.getElementById('lineChart').getContext('2d');
+  new Chart(lineCtx, {
+    type: 'line',
+    data: {
+      labels: @json($expenseTrendLabels),
+      datasets: [{
+        label: '{{ __("Expenses") }}',
+        data: @json($expenseTrendData),
+        backgroundColor: 'rgba(76, 175, 80, 0.2)',
+        fill: false,
+        borderWidth: 0,
+        tension: 0.4,
+        pointRadius: 5,
+        pointHoverRadius: 8,
+        pointBackgroundColor: '#2e7d32',
+        pointBorderColor: '#1b5e20',
+      }]
+    },
+    options: { responsive: true, plugins: { legend: { display: false } }, animation: { duration: 1500, easing: 'easeOutCubic' } }
+  });
+
+  const pieCtx = document.getElementById('pieChart').getContext('2d');
+  new Chart(pieCtx, {
+    type: 'doughnut',
+    data: {
+      labels: @json($categoryLabels),
+      datasets: [{ data: @json($categoryData), backgroundColor: ['#2e7d32','#66bb6a','#a5d6a7','#c8e6c9'], borderWidth: 1 }]
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom' } }, animation: { animateScale: true, animateRotate: true } }
+  });
+</script>
+
+</body>
+</html>
+==== login.blade.php ==== 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Login</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: linear-gradient(135deg, #a8edea, #fed6e3);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Segoe UI', sans-serif;
+    }
+
+    .glass-card {
+      background: rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+      padding: 2rem;
+      width: 100%;
+      max-width: 420px;
+      animation: slideFadeIn 0.8s ease-out forwards;
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    @keyframes slideFadeIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .form-control {
+      background-color: rgba(255, 255, 255, 0.4);
+      border: none;
+      transition: all 0.3s ease;
+    }
+
+    .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.6);
+      box-shadow: 0 0 0 0.2rem rgba(72, 239, 133, 0.4);
+      border-color: #28a745;
+    }
+
+    .btn-primary {
+      background-color: #28a745;
+      border: none;
+      transition: transform 0.3s ease, background-color 0.3s ease;
+    }
+
+    .btn-primary:hover {
+      background-color: #218838;
+      transform: scale(1.03);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .text-center h4 {
+      font-weight: 600;
+      color: #333;
+    }
+
+    a.link-secondary:hover {
+      color: #28a745 !important;
+      text-decoration: underline;
+    }
+
+    @media (max-width: 480px) {
+      .glass-card {
+        padding: 1.5rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="glass-card">
+    <div class="text-center mb-4">
+      <h4>Admin Panel Login</h4>
+    </div>
+    <form action="{{ route('admin.authenticate') }}" method="POST" class="needs-validation" novalidate>
+      @csrf
+      <div class="form-floating mb-3">
+        <input type="email" class="form-control" id="email" name="email" placeholder="Email" required>
+        <label for="email">Email</label>
+      </div>
+      <div class="form-floating mb-4">
+        <input type="password" class="form-control" id="password" name="password" placeholder="Password" required>
+        <label for="password">Password</label>
+      </div>
+      <div class="d-grid mb-3">
+        <button type="submit" class="btn btn-primary py-2">Log In</button>
+      </div>
+    </form>
+    <hr class="my-4 border-light">
+    <div class="text-center">
+      <a href="{{ route('admin.register') }}" class="link-secondary text-decoration-none">Create new account</a>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+==== register.blade.php ==== 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Register</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      background: linear-gradient(135deg, #a8edea, #fed6e3);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Segoe UI', sans-serif;
+    }
+
+    .glass-card {
+      background: rgba(255, 255, 255, 0.25);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+      padding: 2.5rem;
+      width: 100%;
+      max-width: 500px;
+      animation: slideFadeIn 0.8s ease-out forwards;
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    @keyframes slideFadeIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .form-control {
+      background-color: rgba(255, 255, 255, 0.4);
+      border: none;
+      transition: all 0.3s ease;
+    }
+
+    .form-control:focus {
+      background-color: rgba(255, 255, 255, 0.6);
+      box-shadow: 0 0 0 0.2rem rgba(72, 239, 133, 0.4);
+      border-color: #28a745;
+    }
+
+    .btn-primary {
+      background-color: #28a745;
+      border: none;
+      transition: transform 0.3s ease, background-color 0.3s ease;
+    }
+
+    .btn-primary:hover {
+      background-color: #218838;
+      transform: scale(1.03);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    a.link-secondary:hover {
+      color: #28a745 !important;
+      text-decoration: underline;
+    }
+
+    .error-alert {
+      background-color: rgba(255, 0, 0, 0.1);
+      border: 1px solid rgba(255, 0, 0, 0.2);
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="glass-card">
+    <h4 class="text-center mb-4 fw-semibold">📝 Admin Registration</h4>
+
+   
+
+    <form method="POST" action="{{ route('admin.register') }}" class="mt-4">
+      @csrf
+      <div class="form-floating mb-3">
+        <input type="text" class="form-control" id="name" name="name" placeholder="Name" value="{{ old('name') }}" required>
+        <label for="name">Full Name</label>
+      </div>
+
+      <div class="form-floating mb-3">
+        <input type="email" class="form-control" id="email" name="email" placeholder="Email" value="{{ old('email') }}" required>
+        <label for="email">Email</label>
+      </div>
+
+      <div class="form-floating mb-3">
+        <input type="password" class="form-control" id="password" name="password" placeholder="Password" required>
+        <label for="password">Password</label>
+      </div>
+
+      <div class="form-floating mb-4">
+        <input type="password" class="form-control" id="password_confirmation" name="password_confirmation" placeholder="Confirm Password" required>
+        <label for="password_confirmation">Confirm Password</label>
+      </div>
+
+      <div class="d-grid mb-3">
+        <button type="submit" class="btn btn-primary py-2">Register Admin</button>
+      </div>
+
+      <div class="text-center">
+        <a href="{{ route('admin.login') }}" class="link-secondary text-decoration-none">Already have an account? Log in</a>
+      </div>
+    </form>
+  </div>
+</body>
+</html>

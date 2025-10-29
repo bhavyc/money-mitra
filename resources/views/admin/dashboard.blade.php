@@ -34,44 +34,60 @@
 
 <!-- Desktop Sidebar -->
 <div class="sidebar d-none d-md-block">
-  <a href="/admin/analytics" class="active"><i class="bi bi-bar-chart"></i> @lang('messages.Analytics')</a>
-  <a href="/admin/users"><i class="bi bi-people"></i> @lang('messages.Users')</a>
-  <a href="/admin/expenses"><i class="bi bi-wallet2"></i> @lang('messages.Expenses')</a>
-  <a href="/admin/groups"><i class="bi bi-collection"></i> @lang('messages.Groups')</a>
-  <a href="/admin/group-members"><i class="bi bi-person-lines-fill"></i> @lang('messages.Group Members')</a>
-  <a href="{{ route('reports.index') }}"><i class="bi bi-file-earmark-text"></i> @lang('messages.Reports')</a>
-  <a href="/admin/apis"><i class="bi bi-code-slash"></i> @lang('messages.APIs')</a>
-  <a href="{{ route('investments.index') }}"><i class="bi bi-currency-dollar"></i> Investments</a>
-  <form method="GET" action="{{ route('change.language') }}">
-    <select name="lang" onchange="this.form.submit()">
-        <option value="en" {{ app()->getLocale() === 'en' ? 'selected' : '' }}>English</option>
-        <option value="hi" {{ app()->getLocale() === 'hi' ? 'selected' : '' }}>Hindi</option>
-    </select>
-  </form>
-</div>
+  <a href="{{ route('admin.dashboard') }}"><i class="bi bi-house-door"></i> Dashboard</a>
+  <a href="{{ route('admin.users.index') }}"><i class="bi bi-people"></i> Users</a>
+  <a href="{{ route('admin.groups.index') }}"><i class="bi bi-collection"></i> Groups</a>
+  <a href="{{ route('admin.group-members.index') }}"><i class="bi bi-person-lines-fill"></i> Group Members</a>
+  
+  <!-- <hr class="mx-4" style="border-color: rgba(255,255,255,0.2);"> -->
+
+  <!-- Financial Modules -->
+  <a href="{{ route('admin.expenses.index') }}"><i class="bi bi-wallet2"></i> Expenses</a>
+  <a href="{{ route('admin.incomes.index') }}"><i class="bi bi-cash-stack"></i> Incomes</a>
+  <a href="{{ route('admin.savings.index') }}"><i class="bi bi-piggy-bank"></i> Savings Goals</a>
+  <a href="{{ route('admin.loans.index') }}"><i class="bi bi-bank"></i> Loans</a>
+  <a href="{{ route('admin.investments.index') }}"><i class="bi bi-graph-up"></i> Investments</a>
+  
+  
+  
+  <!-- Other Modules -->
+  {{-- === NAYA LINK ADD KIYA GAYA === --}}
+   
+
+  
+ 
+  </div>  
 
 <!-- Mobile Sidebar -->
 <div class="offcanvas offcanvas-start d-md-none" tabindex="-1" id="mobileSidebar">
   <div class="offcanvas-header">
-    <h5 class="offcanvas-title text-success">@lang('messages.Admin Panel')</h5>
+    <h5 class="offcanvas-title text-success">Admin Panel</h5>
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
   </div>
   <div class="offcanvas-body p-0">
     <div class="sidebar bg-transparent h-100">
-      <a href="/admin/analytics" class="active"><i class="bi bi-bar-chart"></i> @lang('messages.Analytics')</a>
-      <a href="/admin/users"><i class="bi bi-people"></i> @lang('messages.Users')</a>
-      <a href="/admin/expenses"><i class="bi bi-wallet2"></i> @lang('messages.Expenses')</a>
-      <a href="/admin/groups"><i class="bi bi-collection"></i> @lang('messages.Groups')</a>
-      <a href="/admin/group-members"><i class="bi bi-person-lines-fill"></i> @lang('messages.Group Members')</a>
-      <a href="{{ route('reports.index') }}"><i class="bi bi-file-earmark-text"></i> @lang('messages.Reports')</a>
-      <a href="/admin/apis"><i class="bi bi-code-slash"></i> @lang('messages.APIs')</a>
-      <a href="{{ route('investments.index') }}"><i class="bi bi-currency-dollar"></i> @lang('messages.Investments')</a>
-      <form method="GET" action="{{ route('change.language') }}">
-        <select name="lang" id="country1" onchange="this.form.submit()">
-          <option value="en" {{ app()->getLocale() === 'en' ? 'selected' : '' }}>English</option>
-          <option value="hi" {{ app()->getLocale() === 'hi' ? 'selected' : '' }}>Hindi</option>
-        </select>
-      </form>
+      <a href="{{ route('admin.dashboard') }}"><i class="bi bi-house-door"></i> Dashboard</a>
+      <a href="{{ route('admin.users.index') }}"><i class="bi bi-people"></i> Users</a>
+      <a href="{{ route('admin.groups.index') }}"><i class="bi bi-collection"></i> Groups</a>
+      <a href="{{ route('admin.group-members.index') }}"><i class="bi bi-person-lines-fill"></i> Group Members</a>
+
+      <hr class="mx-4" style="border-color: rgba(255,255,255,0.2);">
+
+      <!-- Financial Modules -->
+      <a href="{{ route('admin.expenses.index') }}"><i class="bi bi-wallet2"></i> Expenses</a>
+      <a href="{{ route('admin.incomes.index') }}"><i class="bi bi-cash-stack"></i> Incomes</a>
+      <a href="{{ route('admin.savings.index') }}"><i class="bi bi-piggy-bank"></i> Savings Goals</a>
+      <a href="{{ route('admin.loans.index') }}"><i class="bi bi-bank"></i> Loans</a>
+      <a href="{{ route('admin.investments.index') }}"><i class="bi bi-graph-up"></i> Investments</a>
+      
+      <hr class="mx-4" style="border-color: rgba(255,255,255,0.2);">
+
+      <!-- Other Modules -->
+      {{-- === NAYA LINK ADD KIYA GAYA === --}}
+     
+      
+      <a href="{{-- route('reports.index') --}}"><i class="bi bi-file-earmark-text"></i> Reports</a>
+      <a href="/admin/apis"><i class="bi bi-code-slash"></i> APIs</a>
     </div>
   </div>
 </div>
@@ -87,7 +103,7 @@
       <form method="GET" action="{{ route('admin.logout') }}">
         @csrf
         <button type="submit" class="btn btn-outline-success btn-sm">
-          <i class="bi bi-box-arrow-right"></i> @lang('Logout')
+          <i class="bi bi-box-arrow-right"></i> Logout
         </button>
       </form>
     </div>
@@ -111,25 +127,25 @@
   <div class="row g-4 mb-4">
     <div class="col-sm-6 col-lg-3">
       <div class="card p-4 text-center">
-        <small class="text-muted">@lang('messages.Total Users')</small>
+        <small class="text-muted">Total Users</small>
         <h4>{{ $totalUsers }}</h4>
       </div>
     </div>
     <div class="col-sm-6 col-lg-3">
       <div class="card p-4 text-center">
-        <small class="text-muted">@lang('messages.Total Expenses')</small>
+        <small class="text-muted">Total Expenses</small>
         <h4>{{ number_format($totalExpenses) }}</h4>
       </div>
     </div>
     <div class="col-sm-6 col-lg-3">
       <div class="card p-4 text-center">
-        <small class="text-muted">@lang('messages.Groups')</small>
+        <small class="text-muted">Groups</small>
         <h4>{{ $totalGroups }}</h4>
       </div>
     </div>
     <div class="col-sm-6 col-lg-3">
       <div class="card p-4 text-center">
-        <small class="text-muted">@lang('messages.Active Splits')</small>
+        <small class="text-muted">Active Splits</small>
         <h4>{{ $totalSplits }}</h4>
       </div>
     </div>
@@ -138,13 +154,13 @@
   <div class="row g-4">
     <div class="col-lg-8">
       <div class="card p-4">
-        <h6>📈 @lang('messages.Expense Trend')</h6>
+        <h6>📈 Expense Trend</h6>
         <canvas id="lineChart"></canvas>
       </div>
     </div>
     <div class="col-lg-4">
       <div class="card p-4">
-        <h6>📊 @lang('messages.Category Breakdown')</h6>
+        <h6>📊 Category Breakdown</h6>
         <canvas id="pieChart"></canvas>
       </div>
     </div>
@@ -162,16 +178,17 @@
     data: {
       labels: @json($expenseTrendLabels),
       datasets: [{
-        label: '{{ __("Expenses") }}',
+        label: 'Expenses',
         data: @json($expenseTrendData),
         backgroundColor: 'rgba(76, 175, 80, 0.2)',
-        fill: false,
-        borderWidth: 0,
+        borderColor: '#2e7d32', // Added for better visibility
+        fill: true, // Changed to true for area chart effect
+        borderWidth: 2, // Added for line visibility
         tension: 0.4,
         pointRadius: 5,
         pointHoverRadius: 8,
         pointBackgroundColor: '#2e7d32',
-        pointBorderColor: '#1b5e20',
+        pointBorderColor: '#ffffff',
       }]
     },
     options: { responsive: true, plugins: { legend: { display: false } }, animation: { duration: 1500, easing: 'easeOutCubic' } }
@@ -182,7 +199,7 @@
     type: 'doughnut',
     data: {
       labels: @json($categoryLabels),
-      datasets: [{ data: @json($categoryData), backgroundColor: ['#2e7d32','#66bb6a','#a5d6a7','#c8e6c9'], borderWidth: 1 }]
+      datasets: [{ data: @json($categoryData), backgroundColor: ['#2e7d32','#66bb6a','#a5d6a7','#c8e6c9', '#81c784'], borderWidth: 1 }]
     },
     options: { responsive: true, plugins: { legend: { position: 'bottom' } }, animation: { animateScale: true, animateRotate: true } }
   });

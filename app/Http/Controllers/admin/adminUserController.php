@@ -8,60 +8,81 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\User;
 use App\Models\Expense;
-
+use Illuminate\Validation\Rule;
+use Carbon\Carbon;
+use DB;
 class adminUserController extends Controller
 {
      
-    public function index()
-{
-    $users = User::with(['expenses', 'groups', 'savings']) // savings include
-        ->where('role', '!=', 'admin')
-        ->withCount('expenses')                // gives expenses_count
-        ->withSum('expenses', 'amount')        // gives expenses_sum_amount
-        ->paginate(10);
+//     public function index()
+// {
+//     $users = User::with(['expenses', 'groups', 'savings']) // savings include
+//         ->where('role', '!=', 'admin')
+//         ->withCount('expenses')                // gives expenses_count
+//         ->withSum('expenses', 'amount')        // gives expenses_sum_amount
+//         ->paginate(10);
 
-    // Add budget_left for each user
-    $users->getCollection()->transform(function ($user) {
-        $totalSpent = $user->expenses_sum_amount ?? 0;
-        $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
-        return $user;
-    });
+//     // Add budget_left for each user
+//     $users->getCollection()->transform(function ($user) {
+//         $totalSpent = $user->expenses_sum_amount ?? 0;
+//         $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
+//         return $user;
+//     });
 
-    return view('admin.users.index', compact('users'));
-}
+//     return view('admin.users.index', compact('users'));
+// }
 
+// public function index()
+// {
+//     $users = User::with(['groups', 'savings'])
+//                  ->withCount('expenses')
+//                  ->withSum('expenses', 'amount')
+//                  ->paginate(10);
+
+//     // Transform the underlying collection
+//     $users->getCollection()->transform(function ($user) {
+//         $totalSpent = $user->expenses_sum_amount ?? 0;
+//         $totalBudget = $user->budget['total'] ?? 0;
+//         $user->budget_left = $totalBudget - $totalSpent;
+//         return $user;
+//     });
+
+//     // Change view path to 'users.index' instead of 'admin.users.index'
+//     return view('admin.users.index', compact('users'));
+// }
 
     // Edit form
-    public function edit($id)
-    {
-        $user = User::findOrFail($id);
-        return view('admin.users.edit', compact('user'));
-    }
+    // public function edit($id)
+    // {
+    //     $user = User::findOrFail($id);
+    //     return view('admin.users.edit', compact('user'));
+    // }
 
-    // Update user
-    public function update(Request $request, $id)
-    {
-        $user = User::findOrFail($id);
+    
+//     public function update(Request $request, $id)
+// {
+//     $user = User::findOrFail($id);
 
-        $request->validate([
-            'name'  => 'required|string|max:100',
-            'email' => 'required|email|unique:users,email,' . $user->id,
-            'personal_budget' => 'nullable|numeric|min:0',
-        ]);
+//     $request->validate([
+//         'name'  => 'required|string|max:100',
+//         'email' => 'required|email|unique:users,email,' . $user->id,
+//         'budget.total' => 'nullable|numeric|min:0', // Form se 'budget[total]' aayega
+//     ]);
 
-        $user->update([
-            'name'            => $request->name,
-            'email'           => $request->email,
-            'personal_budget' => $request->personal_budget ?? $user->personal_budget,
-        ]);
+//     $user->name = $request->name;
+//     $user->email = $request->email;
+    
+//     // Naye budget JSON ko update karo
+//     if ($request->has('budget')) {
+//         $currentBudget = $user->budget ?? []; // Purana budget data le lo
+//         $newBudget = array_merge($currentBudget, $request->budget); // Naye data se merge karo
+//         $user->budget = $newBudget;
+//     }
 
-        // Update budget_left (personal_budget - expenses)
-        $totalSpent = Expense::where('user_id', $user->id)->sum('amount');
-        $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
-        $user->save();
+//     $user->save();
 
-        return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
-    }
+//     return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+// }
 
     // Delete user
     public function destroy($id)
@@ -201,4 +222,69 @@ public function personalYearlyAnalytics($id)
     ));
 }
 
-}
+
+
+
+
+
+ public function index()
+    {
+        // ✅ Eager load more relationships for display
+        $users = User::with(['groups', 'savings'])
+                     ->withCount('expenses')
+                     ->withSum('expenses', 'amount')
+                     ->where('role', '!=', 'admin') // Exclude other admins
+                     ->paginate(10);
+
+        // This budget calculation is fine, no changes needed here.
+        $users->getCollection()->transform(function ($user) {
+            $totalSpent = $user->expenses_sum_amount ?? 0;
+            $totalBudget = $user->budget['total'] ?? 0;
+            $user->budget_left = $totalBudget - $totalSpent;
+            return $user;
+        });
+
+        return view('admin.users.index', compact('users'));
+    }
+
+    public function edit($id)
+    {
+        $user = User::findOrFail($id);
+        return view('admin.users.edit', compact('user'));
+    }
+
+    // ✅ MODIFIED: The entire update method is expanded
+    public function update(Request $request, $id)
+    {
+        $user = User::findOrFail($id);
+
+        $request->validate([
+            'name'           => 'required|string|max:255',
+            'email'          => ['required', 'email', Rule::unique('users')->ignore($user->id)],
+            'phone_number'   => ['required', 'string', 'max:10', Rule::unique('users')->ignore($user->id)],
+            'dob'            => 'nullable|date_format:Y-m-d',
+            'country'        => 'nullable|string|max:100',
+            'city'           => 'nullable|string|max:100',
+            'financial_goal' => ['nullable', 'string', Rule::in(['General Savings', 'Pay off Debt', 'Invest', 'Vacation', 'Large Purchase'])],
+            'gender'         => ['nullable', 'string', Rule::in(['Male', 'Female', 'Other'])],
+            'occupation'     => 'nullable|string|max:255',
+            'budget.total'   => 'nullable|numeric|min:0',
+        ]);
+
+        // Get all validated data from the request
+        $data = $request->all();
+
+        // Handle budget separately as it's a JSON field
+        if ($request->has('budget')) {
+            $currentBudget = $user->budget ?? [];
+            $newBudget = array_merge($currentBudget, $request->budget);
+            $data['budget'] = $newBudget;
+        }
+
+        $user->update($data);
+
+        return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+    }
+
+    
+   }

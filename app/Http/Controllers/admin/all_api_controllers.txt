@@ -1,0 +1,2339 @@
+==== adminController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Auth;
+
+class adminController extends Controller
+{
+     public function showForm()
+    {
+        return view('admin.register');
+    }
+
+    public function register(Request $request)
+    {
+        // Validation
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email',
+            'password' => 'required|string|min:6|confirmed',
+        ]);
+
+        // Create admin user
+        User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'password' => Hash::make($request->password),
+            'role' => 'admin', // Important
+        ]);
+
+        return redirect()->route('admin.login')->with('success', 'Admin registered successfully!');
+    }
+}
+==== adminLoanController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Loan;
+use App\Models\LoanPayment;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+class adminLoanController extends Controller
+{
+    //   public function index()
+    // {
+    //     $loans = Loan::with('user')
+    //                  ->orderBy('loan_date', 'desc')
+    //                  ->get();
+
+    //     $borrowed = $loans->where('loan_type', 'borrowed')->values();
+    //     $lent = $loans->where('loan_type', 'lent')->values();
+
+    //     return view('admin.loans.loans', compact('borrowed', 'lent', 'loans'));
+    // }
+//    public function index()
+//     {
+//         // 'user' ko load karein aur 'payments' aur 'installments' ka count lein
+//         $loans = Loan::with('user')
+//                      ->withCount(['payments', 'installments'])
+//                      ->orderBy('loan_date', 'desc')
+//                      ->paginate(15);
+        
+//         // loans.loans view file ko call karein
+//         return view('admin.loans.loans', compact('loans'));
+//     }
+    /**
+     * Show loans for a specific user.
+     */
+    public function userLoans($id)
+    {
+        $user = User::findOrFail($id);
+        $loans = Loan::where('user_id', $id)
+                     ->orderBy('loan_date', 'desc')
+                     ->get();
+
+        $borrowed = $loans->where('loan_type', 'borrowed')->values();
+        $lent = $loans->where('loan_type', 'lent')->values();
+
+        return view('admin.loans.user_loans', compact('user', 'borrowed', 'lent'));
+    }
+/*
+    /**
+     * Delete a loan.
+     */
+     
+
+    /**
+     * Record a payment manually (on behalf of the user).
+     */
+    public function storePayment(Request $request, $id)
+    {
+        $loan = Loan::findOrFail($id);
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'payment_date' => 'required|date_format:Y-m-d',
+            'notes' => 'nullable|string',
+        ]);
+
+        if ($validated['amount'] > $loan->remaining_balance) {
+            return back()->with('error', 'Payment amount exceeds remaining balance.');
+        }
+
+        DB::beginTransaction();
+        try {
+            LoanPayment::create([
+                'loan_id' => $loan->id,
+                'amount' => $validated['amount'],
+                'payment_date' => $validated['payment_date'],
+                'notes' => $validated['notes'],
+            ]);
+
+            $loan->remaining_balance -= $validated['amount'];
+            if ($loan->remaining_balance <= 0) {
+                $loan->status = 'completed';
+            }
+            $loan->save();
+
+            DB::commit();
+
+            return redirect()->route('admin.loans.show', $loan->id)
+                             ->with('success', 'Payment added successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Failed to add payment.');
+        }
+    }
+     
+
+
+
+     public function index()
+    {
+        $loans = Loan::with('user')->withCount(['payments', 'installments'])
+                     ->orderBy('loan_date', 'desc')->paginate(15);
+        return view('admin.loans.loans', compact('loans'));
+    }
+
+    public function create()
+    {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.loans.create', compact('users'));
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'loan_type' => 'required|in:borrowed,lent',
+            'party_name' => 'required|string|max:255',
+            'principal_amount' => 'required|numeric|min:0.01',
+            'interest_rate' => 'nullable|numeric|min:0',
+            'loan_date' => 'required|date_format:Y-m-d',
+            'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:loan_date',
+            'interest_type' => 'nullable|in:simple,compound',
+            'compound_frequency' => 'nullable|in:monthly,quarterly,yearly',
+            'late_fee_amount' => 'nullable|numeric|min:0',
+            'late_fee_type' => 'nullable|in:fixed,percentage,daily',
+            'has_installments' => 'nullable|boolean',
+            'notes' => 'nullable|string',
+        ]);
+        
+        $validated['has_installments'] = $request->has('has_installments') ? 1 : 0;
+        $validated['remaining_balance'] = $validated['principal_amount'];
+        $validated['status'] = 'active';
+
+        Loan::create($validated);
+        return redirect()->route('admin.loans.index')->with('success', 'Loan created successfully.');
+    }
+
+    public function show(Loan $loan)
+    {
+         
+        $loan->load(['user', 'payments', 'installments']);
+        return view('admin.loans.show', compact('loan'));
+    }
+
+    public function edit(Loan $loan)
+    {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.loans.edit', compact('loan', 'users'));
+    }
+
+    public function update(Request $request, Loan $loan)
+    {
+        $validated = $request->validate([ 'user_id' => 'required|exists:users,id', 'loan_type' => 'required|in:borrowed,lent', 'party_name' => 'required|string|max:255', 'principal_amount' => 'required|numeric|min:0.01', 'interest_rate' => 'nullable|numeric|min:0', 'loan_date' => 'required|date_format:Y-m-d', 'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:loan_date', 'interest_type' => 'nullable|in:simple,compound', 'compound_frequency' => 'nullable|in:monthly,quarterly,yearly', 'late_fee_amount' => 'nullable|numeric|min:0', 'late_fee_type' => 'nullable|in:fixed,percentage,daily', 'has_installments' => 'nullable|boolean', 'notes' => 'nullable|string', ]);
+        
+        $validated['has_installments'] = $request->has('has_installments') ? 1 : 0;
+        
+        $amountPaid = $loan->principal_amount - $loan->remaining_balance;
+        if ($validated['principal_amount'] < $amountPaid) {
+            return back()->withErrors(['principal_amount' => "New principal cannot be less than the amount already paid (₹{$amountPaid})."]);
+        }
+        $validated['remaining_balance'] = $validated['principal_amount'] - $amountPaid;
+
+        $loan->update($validated);
+        return redirect()->route('admin.loans.show', $loan->id)->with('success', 'Loan updated successfully.');
+    }
+
+    public function destroy(Loan $loan)
+    {
+        if ($loan->payments()->count() > 0) { return back()->with('error', 'Cannot delete loan with existing payments.'); }
+        $loan->installments()->delete();
+        $loan->delete();
+        return redirect()->route('admin.loans.index')->with('success', 'Loan deleted successfully.');
+    }
+    
+}
+==== adminUserController.php ==== 
+<?php
+
+ 
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\User;
+use App\Models\Expense;
+
+class adminUserController extends Controller
+{
+     
+//     public function index()
+// {
+//     $users = User::with(['expenses', 'groups', 'savings']) // savings include
+//         ->where('role', '!=', 'admin')
+//         ->withCount('expenses')                // gives expenses_count
+//         ->withSum('expenses', 'amount')        // gives expenses_sum_amount
+//         ->paginate(10);
+
+//     // Add budget_left for each user
+//     $users->getCollection()->transform(function ($user) {
+//         $totalSpent = $user->expenses_sum_amount ?? 0;
+//         $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
+//         return $user;
+//     });
+
+//     return view('admin.users.index', compact('users'));
+// }
+
+public function index()
+{
+    $users = User::with(['groups', 'savings'])
+                 ->withCount('expenses')
+                 ->withSum('expenses', 'amount')
+                 ->paginate(10);
+
+    // Transform the underlying collection
+    $users->getCollection()->transform(function ($user) {
+        $totalSpent = $user->expenses_sum_amount ?? 0;
+        $totalBudget = $user->budget['total'] ?? 0;
+        $user->budget_left = $totalBudget - $totalSpent;
+        return $user;
+    });
+
+    // Change view path to 'users.index' instead of 'admin.users.index'
+    return view('admin.users.index', compact('users'));
+}
+
+    // Edit form
+    public function edit($id)
+    {
+        $user = User::findOrFail($id);
+        return view('admin.users.edit', compact('user'));
+    }
+
+    // Update user
+    // public function update(Request $request, $id)
+    // {
+    //     $user = User::findOrFail($id);
+
+    //     $request->validate([
+    //         'name'  => 'required|string|max:100',
+    //         'email' => 'required|email|unique:users,email,' . $user->id,
+    //         'personal_budget' => 'nullable|numeric|min:0',
+    //     ]);
+
+    //     $user->update([
+    //         'name'            => $request->name,
+    //         'email'           => $request->email,
+    //         'personal_budget' => $request->personal_budget ?? $user->personal_budget,
+    //     ]);
+
+    //     // Update budget_left (personal_budget - expenses)
+    //     $totalSpent = Expense::where('user_id', $user->id)->sum('amount');
+    //     $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
+    //     $user->save();
+
+    //     return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+    // }
+
+
+    public function update(Request $request, $id)
+{
+    $user = User::findOrFail($id);
+
+    $request->validate([
+        'name'  => 'required|string|max:100',
+        'email' => 'required|email|unique:users,email,' . $user->id,
+        'budget.total' => 'nullable|numeric|min:0', // Form se 'budget[total]' aayega
+    ]);
+
+    $user->name = $request->name;
+    $user->email = $request->email;
+    
+    // Naye budget JSON ko update karo
+    if ($request->has('budget')) {
+        $currentBudget = $user->budget ?? []; // Purana budget data le lo
+        $newBudget = array_merge($currentBudget, $request->budget); // Naye data se merge karo
+        $user->budget = $newBudget;
+    }
+
+    $user->save();
+
+    return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+}
+
+    // Delete user
+    public function destroy($id)
+    {
+        $user = User::findOrFail($id);
+        $user->delete();
+
+        return redirect()->route('admin.users.index')->with('success', 'User deleted successfully.');
+    }
+
+    // Show all users of a group
+    public function showGroupUsers($groupId)
+    {
+        $group = \App\Models\Group::with('users')->findOrFail($groupId);
+
+        // Add budget_left info for each user in that group
+        $group->users->transform(function ($user) {
+            $totalSpent = $user->expenses->where('group_id', $user->pivot->group_id)->sum('amount');
+            $user->budget_left = ($user->personal_budget ?? 0) - $totalSpent;
+            return $user;
+        });
+
+        return view('admin.groups.show', compact('group'));
+    }
+
+
+   public function personalWeeklyAnalytics($userId)
+{
+    $user = User::findOrFail($userId);
+
+    // Line chart data (total personal expenses per week)
+    $weeklyExpenses = Expense::selectRaw('YEARWEEK(expense_date, 1) as week, SUM(amount) as total')
+        ->where('user_id', $userId)
+        ->whereNull('group_id')
+        ->groupBy('week')
+        ->orderBy('week', 'asc')
+        ->get();
+
+    $weeks = [];
+    $totals = [];
+    foreach ($weeklyExpenses as $expense) {
+        $weeks[] = "Week " . substr($expense->week, 4);
+        $totals[] = $expense->total;
+    }
+
+    // Pie chart data (latest week by default)
+    $latestWeek = $weeklyExpenses->last()->week ?? null;
+    $categoryData = [];
+    if ($latestWeek) {
+        $categoryData = Expense::selectRaw('category, SUM(amount) as total')
+            ->where('user_id', $userId)
+            ->whereNull('group_id')
+            ->whereRaw('YEARWEEK(expense_date, 1) = ?', [$latestWeek])
+            ->groupBy('category')
+            ->pluck('total', 'category')
+            ->toArray();
+    }
+
+    return view('admin.users.personal_weekly_analytics', compact('user', 'weeks', 'totals', 'categoryData'));
+}
+public function personalMonthlyAnalytics($id)
+{
+    $user = User::findOrFail($id);
+
+    // 📊 Monthly personal expenses (group_id = null)
+    $monthlyExpenses = Expense::selectRaw('MONTH(expense_date) as month, YEAR(expense_date) as year, SUM(amount) as total')
+        ->where('user_id', $id)
+        ->whereNull('group_id')
+        ->groupBy('year', 'month')
+        ->orderBy('year')
+        ->orderBy('month')
+        ->get();
+
+    // Format data for line chart
+    $labels = [];
+    $data = [];
+
+    foreach ($monthlyExpenses as $exp) {
+        $labels[] = date("M Y", mktime(0, 0, 0, $exp->month, 1, $exp->year)); // e.g. Jan 2025
+        $data[] = $exp->total;
+    }
+
+    // 🥧 Category-wise personal expenses
+    $categoryExpenses = Expense::selectRaw('category, SUM(amount) as total')
+        ->where('user_id', $id)
+        ->whereNull('group_id')
+        ->groupBy('category')
+        ->get();
+
+    $categories = $categoryExpenses->pluck('category');
+    $categoryData = $categoryExpenses->pluck('total');
+
+    return view('admin.users.personal_monthly_analytics', compact(
+        'user',
+        'labels',
+        'data',
+        'categories',
+        'categoryData'
+    ));
+}
+public function personalYearlyAnalytics($id)
+{
+    $user = User::findOrFail($id);
+
+    // Yearly totals (personal expenses only)
+    $yearlyExpenses = Expense::selectRaw('YEAR(expense_date) as year, SUM(amount) as total')
+        ->where('user_id', $id)
+        ->whereNull('group_id')
+        ->groupBy('year')
+        ->orderBy('year')
+        ->get();
+
+    $years = $yearlyExpenses->pluck('year')->toArray();
+    $totals = $yearlyExpenses->pluck('total')->toArray();
+
+    // Category breakdown (all years combined)
+    $categoryData = Expense::selectRaw("
+            CASE WHEN category IS NULL OR category = '' THEN 'Uncategorized' 
+            ELSE category END as category,
+            SUM(amount) as total
+        ")
+        ->where('user_id', $id)
+        ->whereNull('group_id')
+        ->groupBy('category')
+        ->pluck('total', 'category')
+        ->toArray();
+
+    $categories = array_keys($categoryData);
+    $categoryValues = array_values($categoryData);
+
+    return view('admin.users.personal_yearly_analytics', compact(
+        'user',
+        'years',
+        'totals',
+        'categories',
+        'categoryValues'
+    ));
+}
+
+   }
+==== AnalyticsController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Expense;
+use App\Models\Category;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
+use App\Models\User;
+use App\Models\GroupMember;
+use App\Models\Group;
+
+class AnalyticsController extends Controller
+{
+
+// public function analyticsForm()
+// {
+//     $users = User::all();
+//     return view('admin.analytics.user', compact('users'));
+// }
+
+// public function analyticsResult(Request $request)
+// {
+//     $userId = $request->user_id;
+
+//     $analyticsData = Expense::where('user_id', $userId)
+//         ->selectRaw('category, SUM(amount) as total')
+//         ->groupBy('category')
+//         ->get();
+
+//     $users = User::all();
+//     return view('admin.analytics.user', compact('users', 'analyticsData', 'userId'));
+// }
+public function index(Request $request)
+{
+    $users = User::all();
+    $userId = $request->user_id;
+    $selectedUser = null;
+    $categoryNames = $categoryAmounts = [];
+    $totalSpent = 0;
+    $topCategory = null;
+
+    if ($userId) {
+        $selectedUser = User::find($userId);
+
+        $expenses = Expense::where('user_id', $userId)
+            ->selectRaw('category, SUM(amount) as total')
+            ->groupBy('category')
+            ->get();
+
+        $categoryNames = $expenses->pluck('category');
+        $categoryAmounts = $expenses->pluck('total');
+        $totalSpent = $expenses->sum('total');
+
+        $topCategory = $expenses->sortByDesc('total')->first()?->category;
+    }
+
+    return view('admin.analytics.index', compact(
+        'users', 'selectedUser', 'categoryNames', 'categoryAmounts', 'totalSpent', 'topCategory'
+    ));
+}
+
+public function userAnalytics($userId)
+{
+    $user = User::findOrFail($userId);
+
+     
+    $totalSpent = Expense::where('user_id', $userId)->sum('amount');
+
+    
+    $categoryWise = Expense::where('user_id', $userId)
+        ->select('category_id', \DB::raw('SUM(amount) as total_spent'))
+        ->groupBy('category_id')
+        ->with('category')
+        ->get();
+
+     
+    $monthlyTrend = Expense::where('user_id', $userId)
+        ->selectRaw('DATE_FORMAT(created_at, "%Y-%m") as month, SUM(amount) as total')
+        ->groupBy('month')
+        ->orderBy('month')
+        ->get();
+
+    return view('admin.analytics.index', compact('user', 'totalSpent', 'categoryWise', 'monthlyTrend'));
+}
+
+}
+ 
+
+==== categoriesController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+
+class categoriesController extends Controller
+{
+    //
+}
+==== dashboardController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\User;
+use App\Models\Group;
+use App\Models\Expense;
+use App\Models\Split;
+use App\Models\GroupMember;
+use Illuminate\Support\Facades\DB;
+
+class dashboardController extends Controller
+{ 
+    
+    public function index()
+{
+
+    $totalUsers = User::count();
+    $totalGroups = Group::count();
+    
+    $totalExpenses = Expense::count();
+    $totalSplits = Split::count();
+    
+    // Line Chart: Monthly Expense Trend banane ke liye 
+    $monthlyExpenses = Expense::select(
+        DB::raw("DATE_FORMAT(created_at, '%Y-%m') as month"),
+        DB::raw("SUM(amount) as total")
+    )
+    ->groupBy('month')
+    ->orderBy('month')
+    ->get();
+
+    $expenseTrendLabels = $monthlyExpenses->pluck('month');
+    $expenseTrendData = $monthlyExpenses->pluck('total');
+    
+     
+    $categorySummary = Expense::select('category', DB::raw('SUM(amount) as total'))
+    ->groupBy('category')
+    ->get();
+
+$categoryLabels = $categorySummary->pluck('category');
+$categoryData = $categorySummary->pluck('total');
+
+     
+    return view('admin.dashboard', compact(
+        'totalUsers',
+        'totalGroups',
+        'totalExpenses',
+        'totalSplits',
+        'expenseTrendLabels',
+        'expenseTrendData',
+        'categoryLabels',
+        'categoryData'
+    ));
+
+} 
+
+}
+==== ExpenseController.php ==== 
+<?php
+
+
+
+
+
+// <?php
+
+// namespace App\Http\Controllers\Admin;
+
+// use App\Http\Controllers\Controller;
+// use Illuminate\Http\Request;
+// use App\Models\Expense;
+// use App\Models\User;
+// use App\Models\Group;
+// use App\Models\Split;
+// use Illuminate\Support\Facades\DB;
+
+// class ExpenseController extends Controller
+// {
+//     // ---------------- LIST ----------------
+//     function index()
+//     {
+//         $expenses = Expense::with(['user', 'group', 'splits.user'])->paginate(10);
+//         return view('admin.expenses.index', compact('expenses'));
+//     }
+
+//     // ---------------- CREATE FORM ----------------
+//     function create()
+//     {
+//         $users = User::where('role', '!=', 'admin')->get();
+//         $groups = Group::all();
+//         return view('admin.expenses.create', compact('users', 'groups'));
+//     }
+
+//     // ---------------- STORE NEW EXPENSE ----------------
+//     public function store(Request $request)
+//     {
+//         $rules = [
+//             'user_id' => 'required|exists:users,id',
+//             'group_id' => 'nullable|exists:groups,id',
+//             'description' => 'required|string|max:255',
+//             'amount' => 'required|numeric|min:1',
+//             'expense_date' => 'required|date',
+//             'category' => 'required|string|max:100',
+//             'status' => 'required|in:pending,approved,rejected',
+//         ];
+
+//         if ($request->group_id) {
+//             $rules['method'] = 'required|in:equal,unequal,percentage,shares,adjustment';
+//             $rules['splits'] = 'required|array';
+//         }
+
+//         $request->validate($rules);
+
+//         DB::beginTransaction();
+
+//         try {
+//             $expense = Expense::create([
+//                 'user_id' => $request->user_id,
+//                 'group_id' => $request->group_id ?? null,
+//                 'description' => $request->description,
+//                 'amount' => $request->amount,
+//                 'expense_date' => $request->expense_date,
+//                 'category' => $request->category,
+//                 'status' => $request->status,
+//                 'notes' => $request->notes ?? null,
+//             ]);
+
+//             // ✅ Deduct from Group budget_left
+//             if ($request->group_id) {
+//                 $group = Group::find($request->group_id);
+//                 if ($group) {
+//                     if ($group->budget_left < $request->amount) {
+//                         throw new \Exception("Group budget not sufficient");
+//                     }
+//                     $group->budget_left -= $request->amount;
+//                     $group->save();
+//                 }
+//             }
+
+//             // ✅ Deduct from User budget_left
+//             $user = User::find($request->user_id);
+//             if ($user) {
+//                 if ($user->budget_left < $request->amount) {
+//                     throw new \Exception("Personal budget not sufficient");
+//                 }
+//                 $user->budget_left -= $request->amount;
+//                 $user->save();
+//             }
+
+//             // ✅ Handle splits
+//             if ($request->group_id && $request->splits) {
+//                 $totalAmount = $request->amount;
+//                 $splitsInput = $request->splits;
+//                 $method = $request->method;
+//                 $splits = [];
+
+//                 if ($method === 'equal') {
+//                     $perUserAmount = round($totalAmount / count($splitsInput), 2);
+//                     foreach ($splitsInput as $user_id => $val) {
+//                         $splits[] = [
+//                             'expense_id' => $expense->id,
+//                             'user_id' => $user_id,
+//                             'amount' => $perUserAmount,
+//                             'type' => $user_id == $request->user_id ? 'lent' : 'owed',
+//                             'method' => $method,
+//                             'value' => $perUserAmount,
+//                             'created_at' => now(),
+//                             'updated_at' => now(),
+//                         ];
+//                     }
+//                 } elseif ($method === 'unequal') {
+//                     $sum = array_sum($splitsInput);
+//                     if ($sum != $totalAmount) {
+//                         throw new \Exception("Unequal split sum must equal total amount");
+//                     }
+//                     foreach ($splitsInput as $user_id => $amount) {
+//                         $splits[] = [
+//                             'expense_id' => $expense->id,
+//                             'user_id' => $user_id,
+//                             'amount' => $amount,
+//                             'type' => $user_id == $request->user_id ? 'lent' : 'owed',
+//                             'method' => $method,
+//                             'value' => $amount,
+//                             'created_at' => now(),
+//                             'updated_at' => now(),
+//                         ];
+//                     }
+//                 } elseif ($method === 'percentage') {
+//                     foreach ($splitsInput as $user_id => $percentage) {
+//                         $amount = round($totalAmount * ($percentage / 100), 2);
+//                         $splits[] = [
+//                             'expense_id' => $expense->id,
+//                             'user_id' => $user_id,
+//                             'amount' => $amount,
+//                             'type' => $user_id == $request->user_id ? 'lent' : 'owed',
+//                             'method' => $method,
+//                             'value' => $percentage,
+//                             'created_at' => now(),
+//                             'updated_at' => now(),
+//                         ];
+//                     }
+//                 } elseif ($method === 'shares') {
+//                     $totalShares = array_sum($splitsInput);
+//                     foreach ($splitsInput as $user_id => $share) {
+//                         $amount = round($totalAmount * ($share / $totalShares), 2);
+//                         $splits[] = [
+//                             'expense_id' => $expense->id,
+//                             'user_id' => $user_id,
+//                             'amount' => $amount,
+//                             'type' => $user_id == $request->user_id ? 'lent' : 'owed',
+//                             'method' => $method,
+//                             'value' => $share,
+//                             'created_at' => now(),
+//                             'updated_at' => now(),
+//                         ];
+//                     }
+//                 } elseif ($method === 'adjustment') {
+//                     $sum = array_sum($splitsInput);
+//                     if ($sum != $totalAmount) {
+//                         throw new \Exception("Adjusted split sum must equal total amount");
+//                     }
+//                     foreach ($splitsInput as $user_id => $amount) {
+//                         $splits[] = [
+//                             'expense_id' => $expense->id,
+//                             'user_id' => $user_id,
+//                             'amount' => $amount,
+//                             'type' => $user_id == $request->user_id ? 'lent' : 'owed',
+//                             'method' => $method,
+//                             'value' => $amount,
+//                             'created_at' => now(),
+//                             'updated_at' => now(),
+//                         ];
+//                     }
+//                 }
+
+//                 Split::insert($splits);
+
+//                 // ✅ Update totals via helper
+//                 $userIds = collect($splits)->pluck('user_id')->unique();
+//                 foreach ($userIds as $uid) {
+//                     if ($u = User::find($uid)) {
+//                         $u->updateTotals();
+//                     }
+//                 }
+//             }
+
+//             // ✅ Update group carry forward
+//             if ($request->group_id) {
+//                 $group = Group::find($request->group_id);
+//                 if ($group) {
+//                     $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+//                     $carryForward = $totalExpenses - $group->budget;
+//                     $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+//                     $group->save();
+//                 }
+//             }
+
+//             DB::commit();
+//             return redirect()->route('admin.expenses.index')->with('success', 'Expense created successfully!');
+//         } catch (\Exception $e) {
+//             DB::rollBack();
+//             return redirect()->back()->withInput()->withErrors(['error' => $e->getMessage()]);
+//         }
+//     }
+
+//     // ---------------- EDIT FORM ----------------
+//     function edit($id)
+//     {
+//         $expense = Expense::findOrFail($id);
+//         $users = User::where('role', '!=', 'admin')->get();
+//         $groups = Group::all();
+//         return view('admin.expenses.edit', compact('expense', 'users', 'groups'));
+//     }
+
+//     // ---------------- UPDATE EXPENSE ----------------
+//     function update(Request $request, $id)
+//     {
+//         $request->validate([
+//             'user_id' => 'required|exists:users,id',
+//             'group_id' => 'nullable|exists:groups,id',
+//             'description' => 'required|string|max:255',
+//             'amount' => 'required|numeric|min:0',
+//             'expense_date' => 'required|date',
+//             'category' => 'nullable|string|max:100',
+//             'status' => 'in:pending,approved,rejected',
+//             'notes' => 'nullable|string|max:500',
+//         ]);
+
+//         $expense = Expense::findOrFail($id);
+//         $expense->update($request->all());
+
+//         // ✅ Recalculate group carry forward
+//         if ($expense->group_id) {
+//             $group = Group::find($expense->group_id);
+//             if ($group) {
+//                 $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+//                 $carryForward = $totalExpenses - $group->budget;
+//                 $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+//                 $group->save();
+//             }
+//         }
+
+//         return redirect()->route('admin.expenses.index')->with('success', 'Expense updated successfully.');
+//     }
+
+//     // ---------------- DELETE EXPENSE ----------------
+//     function destroy($id)
+//     {
+//         $expense = Expense::with('splits.user', 'group')->findOrFail($id);
+
+//         $userIds = $expense->splits->pluck('user_id')->unique();
+
+//         $expense->splits()->delete();
+//         $group = $expense->group;
+//         $expense->delete();
+
+//         // ✅ Recalculate totals for all users involved
+//         foreach ($userIds as $uid) {
+//             if ($u = User::find($uid)) {
+//                 $u->updateTotals();
+//             }
+//         }
+
+//         // ✅ Recalculate group carry forward
+//         if ($group) {
+//             $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+//             $carryForward = $totalExpenses - $group->budget;
+//             $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+//             $group->save();
+//         }
+
+//         return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
+//     }
+
+//     // ---------------- AJAX: GET USERS BY GROUP ----------------
+//     public function getUsersByGroup($id)
+//     {
+//         $group = Group::with('users')->findOrFail($id);
+//         return response()->json($group->users);
+//     }
+
+//     // ---------------- AJAX: GET GROUPS BY USER ----------------
+//     public function getGroupsByUser($id)
+//     {
+//         $user = User::with('groups.expenses')->findOrFail($id);
+
+//         $groups = $user->groups->map(function ($group) {
+//             $spent = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+//             return [
+//                 'id' => $group->id,
+//                 'name' => $group->name,
+//                 'budget' => $group->budget,
+//                 'budget_left' => $group->budget - $spent,
+//             ];
+//         });
+
+//         return response()->json($groups);
+//     }
+// }
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Expense;
+use App\Models\User;
+use App\Models\Group;
+use App\Models\Split;
+use Illuminate\Support\Facades\DB;
+
+class ExpenseController extends Controller
+{
+    // ---------------- LIST ----------------
+    function index()
+    {
+        $expenses = Expense::with(['user', 'group', 'splits.user'])->paginate(10);
+        return view('admin.expenses.index', compact('expenses'));
+    }
+
+    // ---------------- CREATE FORM ----------------
+    function create()
+    {
+        $users = User::where('role', '!=', 'admin')->get();
+        $groups = Group::all();
+        return view('admin.expenses.create', compact('users', 'groups'));
+    }
+
+    // ---------------- STORE NEW EXPENSE ----------------
+public function store(Request $request)
+{
+    // ✅ Validation
+    $rules = [
+        'user_id' => 'required|exists:users,id',
+        'group_id' => 'nullable|exists:groups,id',
+        'description' => 'required|string|max:255',
+        'amount' => 'required|numeric|min:0.01',
+        'expense_date' => 'required|date',
+        'category' => 'required|string|max:100',
+        'status' => 'required|in:pending,approved,rejected',
+    ];
+
+    if ($request->group_id) {
+        $rules['method'] = 'required|in:equal,unequal,percentage,shares,adjustment';
+        $rules['splits'] = 'required|array';
+        $rules['splits.*'] = 'numeric|min:0';
+    }
+
+    $request->validate($rules);
+
+    DB::beginTransaction();
+
+    try {
+        // ✅ Create Expense
+        $expense = Expense::create([
+            'user_id' => $request->user_id,
+            'group_id' => $request->group_id ?? null,
+            'description' => $request->description,
+            'amount' => $request->amount,
+            'expense_date' => $request->expense_date,
+            'category' => $request->category,
+            'status' => $request->status,
+            'notes' => $request->notes ?? null,
+        ]);
+
+        // ✅ Deduct from Group budget_left
+        if ($request->group_id) {
+            $group = Group::find($request->group_id);
+            if ($group && $group->budget_left < $request->amount) {
+                throw new \Exception("Group budget not sufficient");
+            }
+            if ($group) {
+                $group->budget_left -= $request->amount;
+                $group->save();
+            }
+        }
+
+        // ✅ Deduct from User budget_left
+        // $user = User::find($request->user_id);
+        // if ($user && $user->budget_left < $request->amount) {
+        //     throw new \Exception("Personal budget not sufficient");
+        // }
+        // if ($user) {
+        //     $user->budget_left -= $request->amount;
+        //     $user->save();
+        // }
+
+        // ✅ Handle Splits if group exists
+        if ($request->group_id && !empty($request->splits)) {
+            $splitsInput = $request->splits;
+            $method = $request->method;
+            $payerId = $request->user_id;
+            $splits = [];
+            $owedAmounts = [];
+            $paidByPayer = 0;
+
+            switch ($method) {
+                case 'equal':
+                    $numUsers = count($splitsInput);
+                    $perUser = round($request->amount / $numUsers, 2);
+                    foreach ($splitsInput as $uid => $val) {
+                        if ($uid != $payerId) $owedAmounts[$uid] = $perUser;
+                    }
+                    $paidByPayer = $request->amount - array_sum($owedAmounts);
+                    break;
+
+                case 'unequal':
+                case 'adjustment':
+                    if (round(array_sum($splitsInput),2) != round($request->amount,2)) {
+                        throw new \Exception("Split sum must equal total amount");
+                    }
+                    foreach ($splitsInput as $uid => $val) {
+                        if ($uid != $payerId) $owedAmounts[$uid] = $val;
+                    }
+                    $paidByPayer = $request->amount - array_sum($owedAmounts);
+                    break;
+
+                case 'percentage':
+                    $totalPercent = array_sum($splitsInput);
+                    if (round($totalPercent,2) != 100) {
+                        throw new \Exception("Percentages must sum to 100");
+                    }
+                    foreach ($splitsInput as $uid => $perc) {
+                        if ($uid != $payerId) $owedAmounts[$uid] = round($request->amount * ($perc/100),2);
+                    }
+                    $paidByPayer = $request->amount - array_sum($owedAmounts);
+                    break;
+
+                case 'shares':
+                    $totalShares = array_sum($splitsInput);
+                    foreach ($splitsInput as $uid => $share) {
+                        if ($uid != $payerId) $owedAmounts[$uid] = round($request->amount * ($share/$totalShares),2);
+                    }
+                    $paidByPayer = $request->amount - array_sum($owedAmounts);
+                    break;
+            }
+
+            // ✅ Insert payer split
+            $splits[] = [
+                'expense_id' => $expense->id,
+                'user_id' => $payerId,
+                'amount' => $paidByPayer,
+                'type' => 'lent',
+                'method' => $method,
+                'value' => $method === 'percentage' ? $splitsInput[$payerId] ?? null : null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+
+            // ✅ Insert owed splits
+            foreach ($owedAmounts as $uid => $amount) {
+                $splits[] = [
+                    'expense_id' => $expense->id,
+                    'user_id' => $uid,
+                    'amount' => $amount,
+                    'type' => 'owed',
+                    'method' => $method,
+                    'value' => $method === 'percentage' ? $splitsInput[$uid] : $splitsInput[$uid] ?? $amount,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+            }
+
+            Split::insert($splits);
+        }
+
+        // ✅ Update Group carry forward
+        if ($request->group_id) {
+            $group = Group::find($request->group_id);
+            if ($group) {
+                $totalExpenses = $group->expenses()->where('status','!=','rejected')->sum('amount');
+                $carryForward = $totalExpenses - $group->budget;
+                $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+                $group->save();
+            }
+        }
+
+        DB::commit();
+        return redirect()->route('admin.expenses.index')->with('success','Expense created successfully!');
+    } catch (\Exception $e) {
+        DB::rollBack();
+        return redirect()->back()->withInput()->withErrors(['error' => $e->getMessage()]);
+    }
+}
+
+    // ---------------- EDIT FORM ----------------
+    function edit($id)
+    {
+        $expense = Expense::findOrFail($id);
+        $users = User::where('role', '!=', 'admin')->get();
+        $groups = Group::all();
+        return view('admin.expenses.edit', compact('expense', 'users', 'groups'));
+    }
+
+    // ---------------- UPDATE EXPENSE ----------------
+    function update(Request $request, $id)
+    {
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'group_id' => 'nullable|exists:groups,id',
+            'description' => 'required|string|max:255',
+            'amount' => 'required|numeric|min:0',
+            'expense_date' => 'required|date',
+            'category' => 'nullable|string|max:100',
+            'status' => 'in:pending,approved,rejected',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $expense = Expense::findOrFail($id);
+        $expense->update($request->all());
+
+        // ✅ Recalculate group carry forward
+        if ($expense->group_id) {
+            $group = Group::find($expense->group_id);
+            if ($group) {
+                $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+                $carryForward = $totalExpenses - $group->budget;
+                $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+                $group->save();
+            }
+        }
+
+        return redirect()->route('admin.expenses.index')->with('success', 'Expense updated successfully.');
+    }
+
+    // ---------------- DELETE EXPENSE ----------------
+    // function destroy($id)
+    // {
+    //     $expense = Expense::with('splits.user', 'group')->findOrFail($id);
+
+    //     $userIds = $expense->splits->pluck('user_id')->unique();
+
+    //     $expense->splits()->delete();
+    //     $group = $expense->group;
+    //     $expense->delete();
+
+    //     // ✅ Recalculate totals for all users involved
+    //     foreach ($userIds as $uid) {
+    //         if ($u = User::find($uid)) {
+    //             $u->updateTotals();
+    //         }
+    //     }
+
+    //     // ✅ Recalculate group carry forward
+    //     if ($group) {
+    //         $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+    //         $carryForward = $totalExpenses - $group->budget;
+    //         $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+    //         $group->save();
+    //     }
+
+    //     return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
+    // }
+  public function destroy(Expense $expense)
+    {
+        DB::beginTransaction();
+        try {
+            $involvedUserIds = $expense->splits()->pluck('user_id')->unique();
+            $expense->delete(); // Model event apne aap splits delete kar dega
+
+            // Sabhi users ka total update karo
+            foreach ($involvedUserIds as $userId) {
+                if ($user = User::find($userId)) {
+                    $user->updateTotals();
+                }
+            }
+            DB::commit();
+            return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return redirect()->back()->withErrors(['error' => $e->getMessage()]);
+        }
+    }
+    // ---------------- AJAX: GET USERS BY GROUP ----------------
+    public function getUsersByGroup($id)
+    {
+        $group = Group::with('users')->findOrFail($id);
+        return response()->json($group->users);
+    }
+
+    // ---------------- AJAX: GET GROUPS BY USER ----------------
+    public function getGroupsByUser($id)
+    {
+        $user = User::with('groups.expenses')->findOrFail($id);
+
+        $groups = $user->groups->map(function ($group) {
+            $spent = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+            return [
+                'id' => $group->id,
+                'name' => $group->name,
+                'budget' => $group->budget,
+                'budget_left' => $group->budget - $spent,
+            ];
+        });
+
+        return response()->json($groups);
+    }
+}
+==== groupController.php ==== 
+<?php
+
+// namespace App\Http\Controllers\admin;
+
+// use App\Http\Controllers\Controller;
+// use Illuminate\Http\Request;
+// use App\Models\Group;
+// use App\Models\User;
+// use App\Models\GroupMember;
+// use App\Models\Expense;
+// use App\Models\Split;
+// use Carbon\Carbon;
+// use Illuminate\Support\Facades\DB;
+
+// class groupController extends Controller
+// {
+//     // List all groups
+//     public function index()
+//     {
+//         $groups = Group::with('creator')->orderBy('budget', 'asc')->get();
+
+//         if ($groups->isEmpty()) {
+//             return redirect()->route('admin.groups.create')
+//                              ->with('warning', 'No groups found. Please create one.');
+//         }
+
+//         return view('admin.groups.index', compact('groups'));
+//     }
+
+//     // Show form to create group
+//     public function create()
+//     {
+//         $users = User::all();
+//         return view('admin.groups.create', compact('users'));
+//     }
+
+//     // Store new group
+//     public function store(Request $request)
+//     {
+//         $request->validate([
+//             'name' => 'required|string|max:255',
+//             'description' => 'required|string',
+//             'created_by' => 'required|exists:users,id',
+//             'budget' => 'nullable|numeric|min:0',
+//             'permanent' => 'nullable|boolean',
+//             'category' => 'required|in:Expenses,Incomes,Loans,Investments',
+//         ]);
+
+//         $data = $request->all();
+//         $data['permanent'] = $request->has('permanent') ? 1 : 0;
+
+//         $group = Group::create($data);
+//         $group->users()->attach($request->created_by);
+
+//         return redirect()->route('admin.groups.index')->with('success', 'Group created successfully.');
+//     }
+
+//     // Show edit form
+//     public function edit($id)
+//     {
+//         $group = Group::findOrFail($id);
+//         $users = User::all();
+//         return view('admin.groups.edit', compact('group', 'users'));
+//     }
+
+//     // Update group
+//     public function update(Request $request, $id)
+//     {
+//         $request->validate([
+//             'name' => 'required|string|max:255',
+//             'description' => 'required|string',
+//             'created_by' => 'required|exists:users,id',
+//             'budget' => 'nullable|numeric|min:0',
+//             'permanent' => 'nullable|boolean',
+//             'category' => 'required|in:Expenses,Incomes,Loans,Investments',
+//         ]);
+
+//         $data = $request->all();
+//         $data['permanent'] = $request->has('permanent') ? 1 : 0;
+
+//         $group = Group::findOrFail($id);
+//         $group->update($data);
+
+//         return redirect()->route('admin.groups.index')->with('success', 'Group updated successfully.');
+//     }
+
+//     // Delete group
+//     public function destroy($id)
+//     {
+//         $group = Group::findOrFail($id);
+//         $group->delete();
+
+//         return redirect()->route('admin.groups.index')->with('success', 'Group deleted successfully.');
+//     }
+
+//     // Weekly analytics for all groups
+//     public function weeklyAnalytics()
+//     {
+//         $weeklyExpenses = DB::table('groups as g')
+//             ->leftJoin('expenses as e', 'g.id', '=', 'e.group_id')
+//             ->select(
+//                 'g.id as group_id',
+//                 'g.name as group_name',
+//                 DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+//                 DB::raw('SUM(e.amount) as total_weekly_expense')
+//             )
+//             ->groupBy('g.id', 'g.name', DB::raw('YEARWEEK(e.expense_date, 1)'))
+//             ->orderBy('g.id')
+//             ->orderBy('year_week')
+//             ->get();
+
+//         return view('admin.groups.weekly_analytics', compact('weeklyExpenses'));
+//     }
+
+//     // Weekly analytics for a single group
+//     public function analytics($id)
+//     {
+//         $group = Group::findOrFail($id);
+
+//         $weeklyExpenses = DB::table('expenses as e')
+//             ->select(
+//                 DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+//                 DB::raw('MIN(e.expense_date) as start_date'),
+//                 DB::raw('MAX(e.expense_date) as end_date'),
+//                 DB::raw('SUM(e.amount) as total_weekly_expense')
+//             )
+//             ->where('e.group_id', $id)
+//             ->groupBy(DB::raw('YEARWEEK(e.expense_date, 1)'))
+//             ->orderBy('year_week')
+//             ->get();
+
+//         return view('admin.groups.analytics', compact('group', 'weeklyExpenses'));
+//     }
+
+//     // User-wise weekly expenses
+//     public function userWeeklyExpenses($id)
+//     {
+//         $group = Group::findOrFail($id);
+
+//         $weeklyExpenses = DB::table('expenses as e')
+//             ->join('users as u', 'e.user_id', '=', 'u.id')
+//             ->select(
+//                 'u.name as user_name',
+//                 DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+//                 DB::raw('SUM(e.amount) as total_weekly_expense')
+//             )
+//             ->where('e.group_id', $id)
+//             ->groupBy('u.name', DB::raw('YEARWEEK(e.expense_date, 1)'))
+//             ->orderBy('year_week')
+//             ->get();
+
+//         return view('admin.groups.user_weekly_expenses', compact('group', 'weeklyExpenses'));
+//     }
+
+//     // Monthly group expenses
+//     public function monthlyGroupExpenses()
+//     {
+//         $groups = Group::all();
+//         $data = [];
+
+//         foreach ($groups as $group) {
+//             $monthlyData = Expense::where('group_id', $group->id)
+//                 ->selectRaw('MONTH(expense_date) as month, SUM(amount) as total')
+//                 ->groupBy('month')
+//                 ->pluck('total', 'month')
+//                 ->toArray();
+
+//             $categoryData = Expense::where('group_id', $group->id)
+//                 ->selectRaw('category, SUM(amount) as total')
+//                 ->groupBy('category')
+//                 ->pluck('total', 'category')
+//                 ->toArray();
+
+//             $data[$group->id] = [
+//                 'group' => $group,
+//                 'monthly' => $monthlyData,
+//                 'categories' => $categoryData,
+//             ];
+//         }
+
+//         return view('admin.groups.monthly_analytics', compact('data'));
+//     }
+
+//     // Monthly analytics for a single group
+//     public function monthlyAnalytics($id)
+//     {
+//         $group = Group::findOrFail($id);
+
+//         $monthlyExpenses = DB::table('expenses as e')
+//             ->select(
+//                 DB::raw('MONTH(e.expense_date) as month'),
+//                 DB::raw('YEAR(e.expense_date) as year'),
+//                 DB::raw('SUM(e.amount) as total_monthly_expense')
+//             )
+//             ->where('e.group_id', $id)
+//             ->groupBy(DB::raw('YEAR(e.expense_date)'), DB::raw('MONTH(e.expense_date)'))
+//             ->orderBy('year')
+//             ->orderBy('month')
+//             ->get();
+
+//         return view('admin.groups.monthly-analytics', compact('group', 'monthlyExpenses'));
+//     }
+
+//     // Show all users of a specific group
+// public function users($id)
+// {
+//     $group = Group::with('users')->findOrFail($id);
+//     return view('admin.groups.users', compact('group'));
+// }
+
+// }
+ 
+
+ 
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Group;
+use App\Models\User;
+use App\Models\GroupMember;
+use App\Models\Expense;
+use App\Models\Split;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class groupController extends Controller
+{
+    // List all groups
+    // public function index()
+    // {
+    //     $groups = Group::with('creator')->orderBy('budget', 'asc')->get();
+
+    //     if ($groups->isEmpty()) {
+    //         return redirect()->route('admin.groups.create')
+    //                          ->with('warning', 'No groups found. Please create one.');
+    //     }
+
+    //     return view('admin.groups.index', compact('groups'));
+    // }
+
+
+      public function index()
+    {
+        $groups = Group::with('creator')          // Group banane wale ka data
+                       ->withCount('users as members_count') // Group mein kitne members hain (alias 'members_count')
+                       ->withSum('expenses', 'amount') // Group mein total kitna kharch hua
+                       ->latest()
+                       ->paginate(15);
+                       
+        return view('admin.groups.index', compact('groups'));
+    }
+
+    /**
+     * Display the specified group with all its details, members, and expenses.
+     */
+    public function show($id)
+    {
+        // Details page ke liye sab kuch load karein: users (members) aur expenses (with the user who paid)
+        $group = Group::with(['creator', 'users', 'expenses.user'])->findOrFail($id);
+        
+        // Calculate financial summary for the view
+        $totalSpent = $group->expenses->sum('amount');
+        $budgetLeft = $group->budget - $totalSpent;
+
+        return view('admin.groups.show', compact('group', 'totalSpent', 'budgetLeft'));
+    }
+    // Show form to create group
+    public function create()
+    {
+        $users = User::all();
+        return view('admin.groups.create', compact('users'));
+    }
+
+    // Store new group
+    public function store(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'description' => 'required|string',
+            'created_by' => 'required|exists:users,id',
+            'budget' => 'nullable|numeric|min:0',
+            'permanent' => 'nullable|boolean',
+            'category' => 'required|in:Expenses,Incomes,Loans,Investments',
+        ]);
+
+        $data = $request->all();
+        $data['permanent'] = $request->has('permanent') ? 1 : 0;
+
+        // jab group create ho → budget_left = budget
+        $data['budget_left'] = $request->budget ?? 0;
+
+        $group = Group::create($data);
+        $group->users()->attach($request->created_by);
+
+        return redirect()->route('admin.groups.index')->with('success', 'Group created successfully.');
+    }
+
+    // Show edit form
+    public function edit($id)
+    {
+        $group = Group::findOrFail($id);
+        $users = User::all();
+        return view('admin.groups.edit', compact('group', 'users'));
+    }
+
+    // Update group
+    public function update(Request $request, $id)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'description' => 'required|string',
+            'created_by' => 'required|exists:users,id',
+            'budget' => 'nullable|numeric|min:0',
+            'permanent' => 'nullable|boolean',
+            'category' => 'required|in:Expenses,Incomes,Loans,Investments',
+        ]);
+
+        $data = $request->all();
+        $data['permanent'] = $request->has('permanent') ? 1 : 0;
+
+        $group = Group::findOrFail($id);
+        $group->update($data);
+
+        // ✅ budget_left = budget - total_spent
+        $totalSpent = Expense::where('group_id', $group->id)->sum('amount');
+        $group->budget_left = ($group->budget ?? 0) - $totalSpent;
+        $group->save();
+
+        return redirect()->route('admin.groups.index')->with('success', 'Group updated successfully.');
+    }
+
+    // Delete group
+    public function destroy($id)
+    {
+        $group = Group::findOrFail($id);
+        $group->delete();
+
+        return redirect()->route('admin.groups.index')->with('success', 'Group deleted successfully.');
+    }
+
+    // Weekly analytics for all groups
+    public function weeklyAnalytics()
+    {
+        $weeklyExpenses = DB::table('groups as g')
+            ->leftJoin('expenses as e', 'g.id', '=', 'e.group_id')
+            ->select(
+                'g.id as group_id',
+                'g.name as group_name',
+                DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+                DB::raw('SUM(e.amount) as total_weekly_expense')
+            )
+            ->groupBy('g.id', 'g.name', DB::raw('YEARWEEK(e.expense_date, 1)'))
+            ->orderBy('g.id')
+            ->orderBy('year_week')
+            ->get();
+
+        return view('admin.groups.weekly_analytics', compact('weeklyExpenses'));
+    }
+
+    // Weekly analytics for a single group
+    public function analytics($id)
+    {
+        $group = Group::findOrFail($id);
+
+        $weeklyExpenses = DB::table('expenses as e')
+            ->select(
+                DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+                DB::raw('MIN(e.expense_date) as start_date'),
+                DB::raw('MAX(e.expense_date) as end_date'),
+                DB::raw('SUM(e.amount) as total_weekly_expense')
+            )
+            ->where('e.group_id', $id)
+            ->groupBy(DB::raw('YEARWEEK(e.expense_date, 1)'))
+            ->orderBy('year_week')
+            ->get();
+
+        return view('admin.groups.analytics', compact('group', 'weeklyExpenses'));
+    }
+
+    // User-wise weekly expenses
+    public function userWeeklyExpenses($id)
+    {
+        $group = Group::findOrFail($id);
+
+        $weeklyExpenses = DB::table('expenses as e')
+            ->join('users as u', 'e.user_id', '=', 'u.id')
+            ->select(
+                'u.name as user_name',
+                DB::raw('YEARWEEK(e.expense_date, 1) as year_week'),
+                DB::raw('SUM(e.amount) as total_weekly_expense')
+            )
+            ->where('e.group_id', $id)
+            ->groupBy('u.name', DB::raw('YEARWEEK(e.expense_date, 1)'))
+            ->orderBy('year_week')
+            ->get();
+
+        return view('admin.groups.user_weekly_expenses', compact('group', 'weeklyExpenses'));
+    }
+
+    // Monthly group expenses
+    public function monthlyGroupExpenses()
+    {
+        $groups = Group::all();
+        $data = [];
+
+        foreach ($groups as $group) {
+            $monthlyData = Expense::where('group_id', $group->id)
+                ->selectRaw('MONTH(expense_date) as month, SUM(amount) as total')
+                ->groupBy('month')
+                ->pluck('total', 'month')
+                ->toArray();
+
+            $categoryData = Expense::where('group_id', $group->id)
+                ->selectRaw('category, SUM(amount) as total')
+                ->groupBy('category')
+                ->pluck('total', 'category')
+                ->toArray();
+
+            $data[$group->id] = [
+                'group' => $group,
+                'monthly' => $monthlyData,
+                'categories' => $categoryData,
+            ];
+        }
+
+        return view('admin.groups.monthly_analytics', compact('data'));
+    }
+
+    // Monthly analytics for a single group
+    public function monthlyAnalytics($id)
+    {
+        $group = Group::findOrFail($id);
+
+        $monthlyExpenses = DB::table('expenses as e')
+            ->select(
+                DB::raw('MONTH(e.expense_date) as month'),
+                DB::raw('YEAR(e.expense_date) as year'),
+                DB::raw('SUM(e.amount) as total_monthly_expense')
+            )
+            ->where('e.group_id', $id)
+            ->groupBy(DB::raw('YEAR(e.expense_date)'), DB::raw('MONTH(e.expense_date)'))
+            ->orderBy('year')
+            ->orderBy('month')
+            ->get();
+
+        return view('admin.groups.monthly-analytics', compact('group', 'monthlyExpenses'));
+    }
+
+    // Show all users of a specific group
+    public function users($id)
+    {
+        $group = Group::with('users')->findOrFail($id);
+        return view('admin.groups.users', compact('group'));
+    }
+
+  // Yearly analytics for a single group
+public function yearlyAnalyticsGroup($id)
+{
+    $group = Group::findOrFail($id);
+
+    // Yearly total expenses
+    $yearlyExpenses = DB::table('expenses as e')
+        ->select(
+            DB::raw('YEAR(e.expense_date) as year'),
+            DB::raw('SUM(e.amount) as total_yearly_expense')
+        )
+        ->where('e.group_id', $id)
+        ->groupBy(DB::raw('YEAR(e.expense_date)'))
+        ->orderBy('year')
+        ->get();
+
+    // Category-wise totals (for Pie Chart)
+    $categoryExpenses = DB::table('expenses')
+        ->where('group_id', $id)
+        ->select('category', DB::raw('SUM(amount) as total'))
+        ->groupBy('category')
+        ->pluck('total', 'category');  
+
+    return view('admin.groups.yearly-analytics-group', compact('group', 'yearlyExpenses', 'categoryExpenses'));
+}
+
+}
+==== groupMemberController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\User;  
+use App\Models\Group;  
+use App\Models\GroupMember;  
+class groupMemberController extends Controller
+{
+     function index()
+    {
+         $members = GroupMember::with(['user', 'group'])->get();  
+        return view('admin.group-members.index', compact('members'));
+                      
+    }
+
+    function create(){
+         $users = User::where('role', '!=', 'admin')->get(); 
+        $groups = Group::all();  
+        return view('admin.group-members.create', compact('users', 'groups'));
+    }
+
+    function store(Request $request)
+    {
+         
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'group_id' => 'required|exists:groups,id',
+        ]);
+
+        
+        $groupMember = new GroupMember();
+        $groupMember->user_id = $request->user_id;
+        $groupMember->group_id = $request->group_id;
+        $groupMember->save();
+
+        return redirect()->route('admin.group-members.index')->with('success', 'Group member added successfully.');
+    }
+    function  edit($id)
+    {
+        //   group member edit karne ke liye hai
+        $groupMember = GroupMember::findOrFail($id);
+        $users = User::where('role', '!=', 'admin')->get();
+        $groups = Group::all();
+        return view('admin.group-members.edit', compact('groupMember', 'users', 'groups'));
+    }
+    function update(Request $request, $id)
+    {
+        //group member update karhne ke liye
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'group_id' => 'required|exists:groups,id',
+        ]);
+
+        $groupMember = GroupMember::findOrFail($id);
+        $groupMember->user_id = $request->user_id;
+        $groupMember->group_id = $request->group_id;
+        $groupMember->save();
+
+        return redirect()->route('admin.group-members.index')->with('success', 'Group member updated successfully.');
+    }
+    function destroy($id)
+    {
+      
+        $groupMember = GroupMember::findOrFail($id);
+        $groupMember->delete();
+
+        return redirect()->route('admin.group-members.index')->with('success', 'Group member deleted successfully.');
+    }
+
+}
+==== IncomeController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Income;
+use App\Models\Saving;
+use App\Models\SavingsContribution;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
+class IncomeController extends Controller
+{
+     // List all incomes for admin
+    // public function index() {
+    //     $incomes = Income::with('user') // eager load user
+    //         ->orderBy('income_date', 'desc')
+    //         ->get();
+    //     return view('admin.incomes.index', compact('incomes'));
+    // }
+
+    // // Show form to create income for any user
+    // public function create() {
+    //     $users = User::all(); // admin can select user
+    //     return view('admin.incomes.create', compact('users'));
+    // }
+
+    // // Store income for any user
+    // public function store(Request $request) {
+    //     $request->validate([
+    //         'user_id' => 'required|exists:users,id',
+    //         'source' => 'required|string|max:255',
+    //         'amount' => 'required|numeric|min:0',
+    //         'income_date' => 'required|date',
+    //         'contribution_percentage' => 'required|numeric|min:0|max:100',
+    //     ]);
+
+    //     // 1️⃣ Create Income
+    //     $income = Income::create([
+    //         'user_id' => $request->user_id,
+    //         'source' => $request->source,
+    //         'amount' => $request->amount,
+    //         'income_date' => $request->income_date,
+    //         'notes' => $request->notes
+    //     ]);
+
+    //     // 2️⃣ Automatic contribution to active savings goals of that user
+    //     $userGoals = Saving::where('user_id', $request->user_id)
+    //         ->where('status', 'active')
+    //         ->get();
+
+    //     $contributionPercentage = $request->contribution_percentage / 100;
+
+    //     foreach ($userGoals as $goal) {
+    //         $contributionAmount = $income->amount * $contributionPercentage;
+
+    //         $goal->current_amount += $contributionAmount;
+    //         $goal->save();
+
+    //         SavingsContribution::create([
+    //             'goal_id' => $goal->id,
+    //             'user_id' => $request->user_id,
+    //             'amount' => $contributionAmount,
+    //             'date' => $income->income_date,
+    //             'note' => 'Auto contribution from income #' . $income->id
+    //         ]);
+    //     }
+
+    //     return redirect()->route('admin.incomes.index')
+    //         ->with('success', 'Income added and contribution made to savings goals.');
+    // }
+
+    // // Show form to edit existing income
+    // public function edit(Income $income) {
+    //     $users = User::all();
+    //     return view('admin.incomes.edit', compact('income', 'users'));
+    // }
+
+    // // Update income
+    // public function update(Request $request, Income $income) {
+    //     $request->validate([
+    //         'user_id' => 'required|exists:users,id',
+    //         'source' => 'required|string|max:255',
+    //         'amount' => 'required|numeric|min:0',
+    //         'income_date' => 'required|date'
+    //     ]);
+
+    //     $income->update($request->only(['user_id','source','amount','income_date','notes']));
+
+    //     return redirect()->route('admin.incomes.index')
+    //         ->with('success', 'Income updated successfully');
+    // }
+
+    // // Delete income
+    // public function destroy(Income $income) {
+    //     $income->delete();
+    //     return redirect()->route('admin.incomes.index')
+    //         ->with('success', 'Income deleted successfully');
+    // }
+
+
+     public function index() {
+        // 'user' aur 'user' ke 'savings' ko ek saath load karein
+        $incomes = Income::with('user.savings')->orderBy('income_date', 'desc')->paginate(15);
+        return view('admin.incomes.index', compact('incomes'));
+    }
+
+    public function create() {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.incomes.create', compact('users'));
+    }
+
+    public function store(Request $request) {
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'source' => 'required|string|max:255',
+            'amount' => 'required|numeric|min:0',
+            'income_date' => 'required|date',
+            'contribution_percentage' => 'nullable|numeric|min:0|max:100',
+        ]);
+        
+        $income = Income::create($request->all());
+
+        // Auto contribution logic (optional for admin)
+        if ($request->filled('contribution_percentage') && $request->contribution_percentage > 0) {
+            $userGoals = Saving::where('user_id', $request->user_id)->where('status', 'active')->get();
+            $contributionPercentage = $request->contribution_percentage / 100;
+            foreach ($userGoals as $goal) {
+                $contributionAmount = $income->amount * $contributionPercentage;
+                $goal->current_amount += $contributionAmount;
+                $goal->save();
+                SavingsContribution::create([
+                    'goal_id' => $goal->id,
+                    'user_id' => $request->user_id,
+                    'amount'  => $contributionAmount,
+                    'date'    => $income->income_date,
+                    'note'    => 'Auto contribution from income #' . $income->id
+                ]);
+            }
+        }
+
+        return redirect()->route('admin.incomes.index')->with('success', 'Income added successfully.');
+    }
+
+    public function edit(Income $income) {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.incomes.edit', compact('income', 'users'));
+    }
+
+    public function update(Request $request, Income $income) {
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'source' => 'required|string|max:255',
+            'amount' => 'required|numeric|min:0',
+            'income_date' => 'required|date'
+        ]);
+
+        $income->update($request->all());
+        return redirect()->route('admin.incomes.index')->with('success', 'Income updated successfully');
+    }
+
+    public function destroy(Income $income) {
+        $income->delete();
+        return redirect()->route('admin.incomes.index')->with('success', 'Income deleted successfully');
+    }
+}
+==== investmentController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Investment;
+use App\Models\User;
+use Illuminate\Validation\Rule;
+class investmentController extends Controller
+{
+      public function index()
+    {
+        $investments = Investment::with('user')->latest()->paginate(15);
+        return view('admin.investments.index', compact('investments'));
+    }
+
+    public function show(Investment $investment)
+    {
+        $investment->load('user');
+        return view('admin.investments.show', compact('investment'));
+    }
+
+    public function create()
+    {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.investments.create', compact('users'));
+    }
+
+    public function store(Request $request)
+    {
+        // Copy complete validation logic from API's investmentController@store
+        $rules = [
+            'user_id' => 'required|exists:users,id',
+            'investment_name' => 'required|string|max:255',
+            'type' => ['required', Rule::in([
+                'stocks', 'mutualFund', 'fixedDeposit', 'gold', 'realEstate',
+                'ppf', 'nps', 'bonds', 'cryptocurrency', 'insurance', 
+                'epf', 'recurringDeposit', 'others'
+            ])],
+            'investment_date' => 'required|date',
+        ];
+        // Add type-specific rules here...
+        
+        $validated = $request->validate($rules);
+        Investment::create($validated);
+        return redirect()->route('admin.investments.index')->with('success', 'Investment created successfully.');
+    }
+
+    public function edit(Investment $investment)
+    {
+        $users = User::where('role', '!=', 'admin')->get();
+        return view('admin.investments.edit', compact('investment', 'users'));
+    }
+
+    public function update(Request $request, Investment $investment)
+    {
+        // You can add validation for partial updates here
+        $updateData = $request->only($investment->getFillable());
+        $investment->update($updateData);
+        return redirect()->route('admin.investments.index')->with('success', 'Investment updated successfully.');
+    }
+
+    public function destroy(Investment $investment)
+    {
+        $investment->delete();
+        return redirect()->route('admin.investments.index')->with('success', 'Investment deleted successfully.');
+    }
+
+
+
+      
+}
+==== loginController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+ 
+class loginController extends Controller
+{
+    public function index()
+    {
+        return view('admin.login');
+    }
+
+    public function authenticate(Request $request)
+    {
+         
+
+        $request->validate([
+            'email' => 'required|email',
+            'password' => 'required|min:6',
+        ]);
+        
+        if (Auth::guard('admin')->attempt(['email' => $request->email, 'password' => $request->password])) {
+            if( Auth::guard('admin')->user()->role !== 'admin') {
+                Auth::guard('admin')->logout();
+                return redirect()->route('admin.login')->withErrors(['email' => 'You do not have admin access'])->withInput();
+            }
+            return redirect()->route('admin.dashboard');
+        } else {
+            return redirect()->back()->withErrors(['email' => 'Invalid credentials'])->withInput(); 
+        }
+    }
+
+    public function register()
+    {
+        return view('register');
+    }
+
+    public function registerUser(Request $request)
+    {
+        // Registration logic here
+    }
+
+    public function logout()
+    {
+        Auth::guard('admin')->logout();
+        return redirect()->route('admin.login');
+    }
+}
+==== SavingController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Saving;
+use Illuminate\Http\Request;
+
+class SavingController extends Controller
+{
+    // List all savings (for all users)
+    // public function index()
+    // {
+    //     $savings = Saving::with('user')->latest()->get();
+    //     return view('admin.savings.index', compact('savings'));
+    // }
+
+    public function index()
+    {
+        // 'user' ko load karein aur 'contributions' ka count lein
+        $savings = Saving::with('user')->withCount('contributions')->latest()->paginate(15);
+        return view('admin.savings.index', compact('savings'));
+    }
+    // Show a single saving goal with contributions
+    public function show($id)
+    {
+        $goal = Saving::with(['contributions', 'user'])->findOrFail($id);
+        return view('admin.savings.show', compact('goal'));
+    }
+
+    // Admin can delete a goal
+    public function destroy($id)
+    {
+        $goal = Saving::findOrFail($id);
+        $goal->delete();
+
+        return redirect()->route('admin.savings.index')->with('success', 'Saving goal deleted successfully!');
+    }
+
+
+    // Show edit form
+public function edit($id)
+{
+    $goal = Saving::findOrFail($id);
+    return view('admin.savings.edit', compact('goal'));
+}
+
+// Update goal
+public function update(Request $request, $id)
+{
+    $data = $request->validate([
+        'goal_name' => 'required|string|max:255',
+        'target_amount' => 'required|numeric|min:1',
+        'target_month' => 'required|date_format:Y-m',
+    ]);
+
+    $goal = Saving::findOrFail($id);
+    $goal->update($data);
+
+    return redirect()->route('admin.savings.index')->with('success', 'Saving goal updated successfully!');
+}
+// Show create form
+public function create()
+{
+    // Load all users so admin can assign a goal
+    $users = \App\Models\User::all();
+    return view('admin.savings.create', compact('users'));
+}
+
+// Store new saving goal
+public function store(Request $request)
+{
+    $data = $request->validate([
+        'user_id' => 'required|exists:users,id',
+        'goal_name' => 'required|string|max:255',
+        'target_amount' => 'required|numeric|min:1',
+        'target_month' => 'required|date_format:Y-m',
+    ]);
+
+    Saving::create($data);
+
+    return redirect()->route('admin.savings.index')->with('success', 'New saving goal created successfully!');
+}
+
+}
+==== SavingsContributionController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Saving;
+use App\Models\SavingsContribution;
+use Illuminate\Http\Request;
+
+class  SavingsContributionController extends Controller
+{
+    public function store(Request $request, $goalId)
+    {
+        $data = $request->validate([
+            'amount' => 'required|numeric|min:1',
+            'date'   => 'required|date',
+            'note'   => 'nullable|string',
+        ]);
+
+        // Admin ko user check karne ki zarurat nahi, direct goal le lo
+        $goal = Saving::findOrFail($goalId);
+
+        // Create contribution (admin ke through bhi ho raha hai isliye user_id goal ka user hoga)
+        SavingsContribution::create([
+            'goal_id' => $goal->id,
+            'user_id' => $goal->user_id, // ✅ goal ke owner ka user_id
+            'amount'  => $data['amount'],
+            'date'    => $data['date'],
+            'note'    => $data['note'] ?? null,
+        ]);
+
+        // Update current_amount + status
+        $goal->current_amount += $data['amount'];
+        if ($goal->current_amount >= $goal->target_amount) {
+            $goal->status = 'completed';
+        }
+        $goal->save();
+
+        return redirect()->route('admin.savings.show', $goal->id)
+                         ->with('success', 'Contribution added successfully.');
+    }
+}
+==== splitController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Split;  
+use App\Models\Expense;  
+use App\Models\User;  
+class splitController extends Controller
+{
+     function index(){
+        $splits = Split::with(['expense', 'user'])->get();  
+        return view('admin.splits.index', compact('splits'));
+
+     }
+      function create(){
+        $expenses = Expense::all();  
+        $users = User::all();  
+        return view('admin.splits.create', compact('expenses', 'users'));
+     
+    }
+    function store(Request $request)
+    {
+         
+        $request->validate([
+            'expense_id' => 'required|exists:expenses,id',
+            'user_id' => 'required|exists:users,id',
+            'amount' => 'required|numeric|min:0',
+            'type' => 'required|in:owed,lent',  
+        ]);
+
+        $split = new Split();
+        $split->expense_id = $request->expense_id;
+        $split->user_id = $request->user_id;
+        $split->amount = $request->amount;
+        $split->type = $request->type;
+        $split->save();
+
+        return redirect()->route('admin.splits.index')->with('success', 'Split added successfully.');
+    }
+    function edit($id)
+    {
+         
+        $split = Split::findOrFail($id);
+        $expenses = Expense::all();
+        $users = User::all();
+        return view('admin.splits.edit', compact('split', 'expenses', 'users'));
+    }
+     function destroy($id){
+        // Split delete karne ke liye
+        $split = Split::findOrFail($id);
+        $split->delete();
+
+        return redirect()->route('admin.splits.index')->with('success', 'Split deleted successfully.');
+     }
+}==== supportController.php ==== 
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\SupportTicket;
+use Illuminate\Support\Facades\Auth;
+class supportController extends Controller
+{
+    public function index()
+{
+// 'user' aur 'messages' ko pehle se load karlo
+// 'with('messages')' se hum latest message aasaani se nikal paayenge
+$tickets = SupportTicket::with(['user', 'messages'])
+->latest() // Sabse naye tickets upar
+->paginate(20);
+
+return view('admin.support.index', compact('tickets'));
+}
+
+/**
+* Display the specified ticket and its conversation.
+*/
+public function show(SupportTicket $ticket)
+{
+// Ticket ke saare messages ko 'sender' ke saath load karlo
+$ticket->load('messages.sender');
+
+return view('admin.support.show', compact('ticket'));
+}
+
+/**
+* Store a reply from the admin to a support ticket.
+*/
+public function reply(Request $request, SupportTicket $ticket)
+{
+$request->validate(['message' => 'required|string|max:2000']);
+
+// Admin (sender) aur User (receiver) ko identify karo
+$adminId = Auth::guard('admin')->id();
+$userId = $ticket->user_id;
+
+// Message create karo
+$ticket->messages()->create([
+'sender_id' => $adminId,
+'receiver_id' => $userId,
+'message' => $request->message,
+]);
+
+// Ticket ka status update karo
+$ticket->status = 'pending_user_reply'; // Ya aap 'answered' bhi rakh sakte hain
+$ticket->save();
+
+return back()->with('success', 'Your reply has been sent.');
+}
+
+/**
+* Close a support ticket.
+*/
+public function close(SupportTicket $ticket)
+{
+$ticket->status = 'closed';
+$ticket->save();
+
+return redirect()->route('admin.support.index')->with('success', 'Ticket has been closed.');
+}
+}

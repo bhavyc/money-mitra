@@ -19,8 +19,12 @@ class Expense extends Model
         'category',
         'status',
         'notes',
+        'loan_id',
     ];
 
+    protected $casts = [
+        'expense_date' => 'date',
+    ];
     //  Relationship: Expense belongs to a User
 
     // App\Models\Expense.php

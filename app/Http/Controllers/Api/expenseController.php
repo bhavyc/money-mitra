@@ -14,21 +14,40 @@ use Illuminate\Support\Facades\DB;
 class ExpenseController extends Controller
 {
     // ... index() and create() methods are unchanged ...
-    public function index()
+      public function index()
     {
         $user = Auth::user();
 
-        $expenses = Expense::where('user_id', $user->id)
-            ->with('group')
+        // 1. Fetch personal expenses (where user is the payer and there's no group)
+        $personalExpenses = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
             ->latest()
             ->get();
 
+        // 2. Fetch group expenses for all groups the user is a member of
+        $groupIds = $user->groups()->pluck('groups.id');
+        
+        $groupExpenses = Expense::whereIn('group_id', $groupIds)
+            // ✅ Eager-load the 'splits' relationship, and for each split, load the 'user'.
+            //    Only select the 'id' and 'name' from the user model for efficiency.
+            //    Also load the main 'user' (the payer) of the expense.
+            ->with(['splits.user:id,name', 'user:id,name']) 
+            ->latest()
+            ->get();
+
+        // 3. Merge the two collections and sort by creation date to get a unified, chronological list
+        $allExpenses = $personalExpenses->merge($groupExpenses)->sortByDesc('created_at')->values();
+
         return response()->json([
             'success' => true,
-            'expenses' => $expenses
+            'expenses' => $allExpenses
         ]);
     }
 
+    /**
+     * GET /api/expenses/create
+     * Get data needed to create an expense (e.g., user's groups).
+     */
     public function create()
     {
         $userId = auth()->id();
@@ -43,17 +62,22 @@ class ExpenseController extends Controller
         ]);
     }
 
-    // ---------------- STORE EXPENSE (UPDATED) ----------------
+    /**
+     * ✅ REFINED: POST /api/expenses
+     * Store a new expense and its splits. The logic is mostly the same but with
+     * improved robustness and a more helpful response.
+     */
     public function store(Request $request)
     {
         $rules = [
             'user_id' => 'required|exists:users,id',
             'group_id' => 'nullable|exists:groups,id',
             'description' => 'required|string|max:255',
-            'amount' => 'required|numeric|min:1',
+            'amount' => 'required|numeric|min:0.01',
             'expense_date' => 'required|date',
             'category' => 'required|string|max:100',
             'status' => 'required|in:pending,approved,rejected',
+            'loan_id' => 'nullable|exists:loans,id',
         ];
 
         if ($request->group_id) {
@@ -66,7 +90,7 @@ class ExpenseController extends Controller
         DB::beginTransaction();
 
         try {
-            // ✅ Create Expense
+            // Create the main expense record
             $expense = Expense::create([
                 'user_id' => $request->user_id,
                 'group_id' => $request->group_id ?? null,
@@ -76,85 +100,80 @@ class ExpenseController extends Controller
                 'category' => $request->category,
                 'status' => $request->status,
                 'notes' => $request->notes ?? null,
+                'loan_id' => $request->loan_id ?? null,
             ]);
 
-            // --- SECTION REMOVED ---
-            // The logic for deducting from user and group budget_left columns
-            // has been removed. The frontend is now responsible for calculating
-            // total spending and comparing it to the budget limit.
-            // -------------------------
-
-            // ✅ Handle Splits (This logic remains the same)
+            // Handle splits if it's a group expense
             if ($request->group_id && $request->splits) {
-                $totalAmount = $request->amount;
+                $totalAmount = (float) $request->amount;
                 $splitsInput = $request->splits;
                 $method = $request->method;
-                $userId = $request->user_id;
-                $splits = [];
+                $payerId = $request->user_id; // The person who paid
+                $splitsToInsert = [];
                 $owedAmounts = [];
-                $paidByLent = 0;
 
                 switch ($method) {
                     case 'equal':
-                        // Note: Flutter sends splits as {'user_id': true}. We count the keys.
-                        $selectedMembers = array_keys($splitsInput);
-                        $numUsers = count($selectedMembers);
+                        $selectedMembersIds = array_keys($splitsInput);
+                        $numUsers = count($selectedMembersIds);
                         if ($numUsers === 0) {
                              throw new \Exception("At least one member must be selected for an equal split.");
                         }
-                        $perUser = round($totalAmount / $numUsers, 2);
+                        $perUserAmount = round($totalAmount / $numUsers, 2);
+                        $totalOwed = 0;
 
-                        foreach ($selectedMembers as $uid) {
-                            if ($uid != $userId) $owedAmounts[$uid] = $perUser;
+                        // Calculate what everyone else owes
+                        foreach ($selectedMembersIds as $uid) {
+                            if ($uid != $payerId) {
+                                $owedAmounts[$uid] = $perUserAmount;
+                                $totalOwed += $perUserAmount;
+                            }
                         }
-                        // The amount the payer is responsible for is what's left.
-                        $paidByLent = $totalAmount - array_sum($owedAmounts);
+                        // The payer's share is the remaining amount to avoid rounding errors
+                        $payerShare = $totalAmount - $totalOwed;
                         break;
 
                     case 'unequal':
-                        if (array_sum($splitsInput) != $totalAmount) {
-                            throw new \Exception("Unequal split sum must equal total amount");
+                        // ✅ Use a small tolerance for floating point comparisons
+                        if (abs(array_sum($splitsInput) - $totalAmount) > 0.01) {
+                            throw new \Exception("The sum of unequal splits must equal the total amount.");
                         }
                         foreach ($splitsInput as $uid => $val) {
-                            if ($uid != $userId) $owedAmounts[$uid] = $val;
+                             if ($uid != $payerId) $owedAmounts[$uid] = (float) $val;
                         }
-                        $paidByLent = $totalAmount - array_sum($owedAmounts);
+                        $payerShare = (float) ($splitsInput[$payerId] ?? $totalAmount - array_sum($owedAmounts));
                         break;
-
-                    // ... other split methods can remain if you plan to use them ...
+                    
+                    // You can add cases for 'percentage' and 'shares' here if needed
                 }
 
-                // Insert paid by user
-                $splits[] = [
+                // Record the payer's share (what they effectively spent)
+                $splitsToInsert[] = [
                     'expense_id' => $expense->id,
-                    'user_id' => $userId,
-                    'amount' => $paidByLent,
-                    'type' => 'lent',
+                    'user_id' => $payerId,
+                    'amount' => $payerShare,
+                    'type' => 'lent', // 'lent' here signifies the portion they paid for themselves
                     'method' => $method,
-                    'value' => null, // Simplified for now
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                    'created_at' => now(), 'updated_at' => now(),
                 ];
 
-                // Insert owed by others
+                // Record what other members owe
                 foreach ($owedAmounts as $uid => $amount) {
-                    $splits[] = [
+                    $splitsToInsert[] = [
                         'expense_id' => $expense->id,
                         'user_id' => $uid,
                         'amount' => $amount,
                         'type' => 'owed',
                         'method' => $method,
-                        'value' => $amount, // The value owed is the amount itself
-                        'created_at' => now(),
-                        'updated_at' => now(),
+                        'created_at' => now(), 'updated_at' => now(),
                     ];
                 }
 
-                Split::insert($splits);
+                Split::insert($splitsToInsert);
 
-                // ✅ Update totals (This should remain)
-                $userIds = collect($splits)->pluck('user_id')->unique();
-                foreach ($userIds as $uid) {
+                // This part for updating user totals can be handled by an observer/event for cleaner code, but this works.
+                $allSplitUserIds = collect($splitsToInsert)->pluck('user_id')->unique();
+                foreach ($allSplitUserIds as $uid) {
                     if ($u = User::find($uid)) {
                         $u->updateTotals();
                     }
@@ -162,21 +181,30 @@ class ExpenseController extends Controller
             }
 
             DB::commit();
+            
+            // ✅ Return the newly created expense with its splits pre-loaded.
+            //    This allows the Flutter app to update its state instantly without a separate API call.
+            $expense->load(['splits.user:id,name', 'user:id,name']);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Expense created successfully!',
                 'expense' => $expense
-            ]);
+            ], 201);
+
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json([
                 'success' => false,
                 'error' => $e->getMessage()
-            ], 400);
+            ], 422); // 422 Unprocessable Entity is a good status for validation/logic errors
         }
     }
 
-    // ---------------- DESTROY EXPENSE (UPDATED) ----------------
+    /**
+     * DELETE /api/expenses/{expense}
+     * Deletes an expense and its related splits.
+     */
     public function destroy(Request $request, Expense $expense)
     {
         $user = $request->user();
@@ -200,12 +228,8 @@ class ExpenseController extends Controller
         DB::beginTransaction();
     
         try {
-            // --- SECTION REMOVED ---
-            // The logic for restoring user and group budget_left columns
-            // has been removed as these columns no longer exist.
-            // -------------------------
-    
-            // ✅ Delete the Expense (This will trigger the model event to delete splits)
+            // Note: The logic to update user totals upon deletion should be in the Expense model's 'deleting' event.
+            // This keeps the controller clean. Your provided Expense model has this, which is great.
             $expense->delete();
     
             DB::commit();
@@ -224,7 +248,11 @@ class ExpenseController extends Controller
         }
     }
 
-    // ... rest of the controller is unchanged ...
+
+    // -------------------------------------------------------------------
+    // HELPER METHODS (UNCHANGED)
+    // -------------------------------------------------------------------
+
     public function getBudgetLeft($groupId)
     {
         $group = Group::find($groupId);
@@ -271,9 +299,9 @@ class ExpenseController extends Controller
             ->whereNull('group_id')
             ->sum('amount');
         
-        // Use the new JSON budget field
-        $budget = (float) ($user->budget['total'] ?? 0.0);
-        $newTotal = $totalSpent + $amount;
+        $budgetData = $user->budget; // budget is a JSON column
+        $budget = (float) ($budgetData['total'] ?? 0.0);
+        $newTotal = $totalSpent + (float)$amount;
 
         return response()->json([
             'budget' => $budget,

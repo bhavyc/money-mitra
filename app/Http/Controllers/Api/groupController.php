@@ -17,81 +17,73 @@ class GroupController extends Controller
      * GET /api/groups
      * Get all groups of the authenticated user with budget and members
      */
-    public function index()
-{
-    $user = Auth::user();
-
-    // Use withSum to eager load the sum of expenses in an efficient way.
-    // This solves the N+1 query problem.
-    $groups = $user->groups()
-        ->withSum('expenses', 'amount') // <-- The magic is here!
-        ->with('members') // Eager load members to avoid another N+1
-        ->get()
-        ->map(function ($group) {
-            // Laravel automatically makes the sum available as 'expenses_sum_amount'
-            $totalSpent = $group->expenses_sum_amount ?? 0;
-
-            // Use the budget_left field if it exists, otherwise calculate it.
-            $budgetLeft = $group->budget_left !== null
-                ? $group->budget_left
-                : max($group->budget - $totalSpent, 0);
-
-            // This structure now matches the Flutter model's expectations better.
-            return [
-                'id'             => $group->id,
-                'name'           => $group->name,
-                'created_by'     => $group->created_by,
-                'is_permanent'   => (bool) $group->permanent, // Cast to boolean
-                'created_at'     => $group->created_at->toIso8601String(),
-                'budget'         => (float) $group->budget, // Cast to float
-                'total_spent'    => (float) $totalSpent, // Cast to float
-                'budget_left'    => (float) $budgetLeft, // Cast to float
-                'category'       => $group->category,
-                // We're returning an empty members array to match the Flutter model's
-                // expectation that members will be fetched on the detail screen.
-                'members'        => [],
-            ];
-        });
-
-    return response()->json([
-        'success' => true,
-        'groups'  => $groups,
-    ]);
-}
-
-    /**
-     * POST /api/groups
-     * Create a new group
-     */
-    public function store(Request $request)
+      public function index()
     {
-        $request->validate([
-            'name'        => 'required|string|max:255',
-            'description' => 'nullable|string|max:255',
-            'budget'      => 'required|numeric|min:0',
-            'permanent'   => 'sometimes|boolean',
-            'category'    => 'required|in:expense,income,loans,investment',
-        ]);
-
         $user = Auth::user();
 
-        $group = $user->groups()->create([
-            'name'                  => $request->name,
-            'description'           => $request->description,
-            'budget'                => $request->budget,
-            'budget_left'           => $request->budget,
-            'permanent'             => $request->has('permanent') ? true : false,
-            'created_by'            => $user->id,
-            'category'              => $request->category,
-            'carry_forward_balance' => 0,
-        ]);
+        $groups = $user->groups()
+            ->withSum('expenses', 'amount')
+            ->withCount('members')
+            ->get()
+            ->map(function ($group) {
+                $totalSpent = $group->expenses_sum_amount ?? 0;
+                $budgetLeft = max($group->budget - $totalSpent, 0);
+
+                return [
+                    'id'             => $group->id,
+                    'name'           => $group->name,
+                    'created_by'     => $group->created_by,
+                    'is_permanent'   => (bool) $group->permanent,
+                    'is_communal'    => (bool) $group->is_communal, // ✅ ADD THIS LINE
+                    'created_at'     => $group->created_at->toIso8601String(),
+                    'budget'         => (float) $group->budget,
+                    'total_spent'    => (float) $totalSpent,
+                    'budget_left'    => (float) $budgetLeft,
+                    'category'       => $group->category,
+                    'members'        => [],
+                    'members_count'  => $group->members_count,
+                ];
+            });
 
         return response()->json([
             'success' => true,
-            'message' => 'Group created successfully',
-            'group'   => $group,
+            'groups'  => $groups,
         ]);
     }
+
+    public function store(Request $request)
+{
+    $request->validate([
+        'name'        => 'required|string|max:255',
+        'budget'      => 'required|numeric|min:0',
+        'is_permanent'=> 'sometimes|boolean',
+        'category'    => 'required|in:expense,income,loans,investment',
+        'is_communal' => 'required|boolean',
+    ]);
+
+    $user = Auth::user();
+
+    // ✅ THIS SINGLE LINE DOES BOTH:
+    // 1. Creates the group.
+    // 2. Automatically attaches the authenticated user ($user) to the group.
+    $group = $user->groups()->create([
+        'name'                  => $request->name,
+        'budget'                => $request->budget,
+        'permanent'             => $request->is_permanent ?? false,
+        'is_communal'           => $request->is_communal,
+        'created_by'            => $user->id,
+        'category'              => $request->category,
+    ]);
+    
+    // ✅ REMOVED: The redundant line that caused the error is now gone.
+    // $group->users()->attach($user->id); 
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Group created successfully',
+        'group'   => $group,
+    ], 201);
+}
 
 
     // START OF ADDED CODE 
@@ -100,39 +92,35 @@ class GroupController extends Controller
      * Get details for a single group 
      */ 
     public function show($id) 
-    { 
-        $user = Auth::user(); 
-         
-        // Find the group, but ensure the current user is actually a member of it. 
-        $group = $user->groups()->with(['expenses', 'members'])->findOrFail($id); 
- 
-        // This logic is the same as the `index` method, just for a single group. 
-        $totalSpent = $group->expenses()->sum('amount'); 
-        $budgetLeft = $group->budget_left !== null 
-            ? $group->budget_left 
-            : max($group->budget - $totalSpent, 0); 
- 
-        // Add the fields Flutter expects 
-        $groupData = [ 
-            'id'             => $group->id, 
-            'name'           => $group->name, 
-            'description'    => $group->description, 
-            'budget'         => $group->budget, 
-            'created_by'     => $group->created_by, 
-            'is_permanent'   => $group->permanent, 
-            'created_at'     => $group->created_at->toIso8601String(), 
-            'total_spent'    => $totalSpent, 
-            'budget_left'    => $budgetLeft, 
-            'carry_forward'  => $group->carry_forward_balance, 
-            'category'       => $group->category, 
-            'members'        => $group->members->pluck('name'), 
-        ]; 
-         
-        return response()->json([ 
-            'success' => true, 
-            'group'   => $groupData, 
-        ]); 
-    }
+{ 
+    $user = Auth::user(); 
+    $group = $user->groups()->findOrFail($id); 
+
+    $totalSpent = $group->expenses()->sum('amount'); 
+    $budgetLeft = max($group->budget - $totalSpent, 0); 
+
+    $groupData = [ 
+        'id'             => $group->id, 
+        'name'           => $group->name, 
+        'description'    => $group->description, 
+        'budget'         => (float) $group->budget, 
+        'created_by'     => $group->created_by, 
+        'is_permanent'   => (bool) $group->permanent, 
+        'is_communal'    => (bool) $group->is_communal, // ✅ ADD THIS LINE
+        'created_at'     => $group->created_at->toIso8601String(), 
+        'total_spent'    => (float) $totalSpent, 
+        'budget_left'    => (float) $budgetLeft, 
+        'carry_forward'  => $group->carry_forward_balance, 
+        'category'       => $group->category, 
+        'members'        => $group->users->pluck('name'), // Note: It's better to return user objects
+        'members_count'  => $group->users->count(),
+    ]; 
+     
+    return response()->json([ 
+        'success' => true, 
+        'group'   => $groupData, 
+    ]); 
+}
     
     public function update(Request $request, $id) {
         $request->validate([

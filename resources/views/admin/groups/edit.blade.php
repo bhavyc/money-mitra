@@ -1,107 +1,62 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-  <meta charset="UTF-8">
-  <title>Create Group</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link
-    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-    rel="stylesheet"
-  />
-  <style>
-    body {
-      background: #f1f5f9;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 30px;
-    }
-
-    .card {
-      border: none;
-      border-radius: 16px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
-    }
-
-    .form-label {
-      font-weight: 600;
-    }
-
-    .btn-primary {
-      background-color: #16a085;
-      border: none;
-    }
-
-    .btn-primary:hover {
-      background-color: #12876f;
-    }
-
-    .back-link {
-      text-align: center;
-      margin-top: 15px;
-    }
-  </style>
+    <title>Edit Group</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 </head>
-<body>
-
-  <div class="container">
-    <div class="card p-4 col-md-8 col-lg-6 mx-auto">
-      <h3 class="text-center mb-4">Create Group</h3>
-
-      <form method="POST" action="{{ route('admin.groups.store') }}">
-        @csrf
-
-        <div class="mb-3">
-          <label for="name" class="form-label">Group Name</label>
-          <input type="text" class="form-control" id="name" name="name" required />
-        </div>
-
-        <div class="mb-3">
-          <label for="description" class="form-label">Description</label>
-          <textarea class="form-control" id="description" name="description" rows="3"></textarea>
-        </div>
-
-        <div class="mb-3">
-          <label for="created_by" class="form-label">Created By</label>
-          <select class="form-select" name="created_by" id="created_by" required>
-            @foreach ($users as $user)
-              @if ($user->role != 'admin')
-                <option value="{{ $user->id }}">{{ $user->name }}</option>
-              @endif
-            @endforeach
-          </select>
-        </div>
-
-        <!-- New: Budget -->
-        <div class="mb-3">
-          <label for="budget" class="form-label">Budget (₹)</label>
-          <input type="number" class="form-control" name="budget" id="budget" step="0.01" min="0" placeholder="0">
-        </div>
-
-        <!-- New: Permanent -->
-        <div class="mb-3">
-          <label for="is_permanent" class="form-label">Permanent</label>
-          <select class="form-select" name="is_permanent" id="is_permanent">
-            <option value="0" selected>No</option>
-            <option value="1">Yes</option>
-          </select>
-        </div>
-
-        <button type="submit" class="btn btn-primary w-100">Save Group</button>
-      </form>
-
-      @if(session('success'))
-        <div class="alert alert-success mt-3 text-center">
-          {{ session('success') }}
-        </div>
-      @endif
-
-      <div class="back-link">
-        <a href="{{ route('admin.groups.index') }}" class="text-decoration-underline">← Back to Groups</a>
-      </div>
+<body class="bg-light p-4">
+<div class="container">
+    <div class="card shadow-sm p-4 mx-auto" style="max-width: 700px;">
+        <h2 class="mb-4">Edit Group: {{ $group->name }}</h2>
+        <form action="{{ route('admin.groups.update', $group->id) }}" method="POST">
+            @csrf
+            @method('PUT')
+            <div class="mb-3">
+                <label class="form-label">Group Name</label>
+                <input type="text" name="name" class="form-control" value="{{ $group->name }}" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Description</label>
+                <textarea name="description" class="form-control" rows="2">{{ $group->description }}</textarea>
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label">Created By (Admin/Creator)</label>
+                    <select name="created_by" class="form-select" required>
+                        @foreach($users as $user)
+                            <option value="{{ $user->id }}" {{ $group->created_by == $user->id ? 'selected' : '' }}>
+                                {{ $user->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label class="form-label">Budget (₹)</label>
+                    <input type="number" name="budget" class="form-control" step="0.01" value="{{ $group->budget }}">
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Category</label>
+                <select name="category" class="form-select" required>
+                    <option value="expense" {{ $group->category == 'expense' ? 'selected' : '' }}>Expense</option>
+                    <option value="income" {{ $group->category == 'income' ? 'selected' : '' }}>Income</option>
+                    <option value="loans" {{ $group->category == 'loans' ? 'selected' : '' }}>Loans</option>
+                    <option value="investment" {{ $group->category == 'investment' ? 'selected' : '' }}>Investment</option>
+                </select>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" name="is_communal" value="1" id="is_communal" {{ $group->is_communal ? 'checked' : '' }}>
+                <label class="form-check-label" for="is_communal">Communal Group</label>
+            </div>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" name="permanent" value="1" id="permanent" {{ $group->permanent ? 'checked' : '' }}>
+                <label class="form-check-label" for="permanent">Permanent Group</label>
+            </div>
+            
+            <button type="submit" class="btn btn-primary">Update Group</button>
+            <a href="{{ route('admin.groups.index') }}" class="btn btn-secondary">Cancel</a>
+        </form>
     </div>
-  </div>
-
+</div>
 </body>
 </html>

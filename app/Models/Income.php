@@ -8,7 +8,7 @@ class Income extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['user_id', 'source', 'amount', 'income_date', 'notes'];
+    protected $fillable = ['user_id', 'source', 'amount', 'income_date', 'notes', 'loan_id'];
 
     // ✅ ADD THIS: Cast amount to double/float
     protected $casts = [

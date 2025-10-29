@@ -1,0 +1,3029 @@
+==== authController.php ==== 
+<?php
+
+namespace App\Http\Controllers\API;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+class AuthController extends Controller
+{
+    // ✅ Helper method to format user response with date-only DOB
+     private function formatUserResponse($user)
+    {
+        $userArray = $user->toArray();
+        // Force DOB to be date-only format (Y-m-d) without timezone
+        if (isset($userArray['dob']) && $user->dob) {
+            // ✅ FIX: Handle both Carbon objects and string dates
+            if ($user->dob instanceof \Carbon\Carbon) {
+                $userArray['dob'] = $user->dob->format('Y-m-d');
+            } else {
+                // If it's already a string, just use it as-is (or parse it if needed)
+                $userArray['dob'] = date('Y-m-d', strtotime($user->dob));
+            }
+        }
+        return $userArray;
+    }
+
+    public function register(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email',
+            'phone_number' => 'required|string|max:10|unique:users',
+            'password' => 'required|min:6|confirmed',
+            'dob' => 'nullable|date_format:Y-m-d',
+            'country' => 'nullable|string|max:100',
+            'city' => 'nullable|string|max:100',
+            'financial_goal'=> ['nullable', 'string', Rule::in(['General Savings', 'Pay off Debt', 'Invest', 'Vacation', 'Large Purchase'])],
+            'gender' => ['nullable', 'string', Rule::in(['Male', 'Female', 'Other'])],
+            'occupation' => 'nullable|string|max:255',
+        ]);
+        
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'phone_number' => $request->phone_number,
+            'password' => Hash::make($request->password),
+            'role' => 'user',
+            'dob' => $request->dob,
+            'country' => $request->country,
+            'city' => $request->city,
+            'financial_goal' => $request->financial_goal,
+            'gender' => $request->gender,
+            'occupation' => $request->occupation,
+        ]);
+        
+        $token = $user->createToken('API Token')->plainTextToken;
+        
+        return response()->json([
+            'status' => true,
+            'message' => 'User registered successfully',
+            'token' => $token,
+            'user' => $this->formatUserResponse($user) // ✅ Format user response
+        ], 201);
+    }
+    
+    public function login(Request $request)
+    {
+        $request->validate([
+            'login_identifier' => 'required|string',
+            'password' => 'required|min:6',
+        ]);
+        
+        $loginField = filter_var($request->login_identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'phone_number';
+        
+        $credentials = [
+            $loginField => $request->login_identifier,
+            'password' => $request->password,
+        ];
+        
+        $user = User::where($loginField, $request->login_identifier)->first();
+        
+        if (!$user || !Hash::check($request->password, $user->password)) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid credentials!'
+            ], 401);
+        }
+        
+        $token = $user->createToken('API Token')->plainTextToken;
+        
+        return response()->json([
+            'status' => true,
+            'message' => 'Login successful',
+            'token' => $token,
+            'user' => $this->formatUserResponse($user) // ✅ Format user response
+        ]);
+    }
+
+    public function logout(Request $request)
+    {
+        $request->user()->tokens()->delete();
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Logout successful'
+        ]);
+    }
+
+    public function profile(Request $request)
+    {
+        return response()->json([
+            'status' => true,
+            'user' => $this->formatUserResponse($request->user()) // ✅ Format user response
+        ]);
+    }
+
+    public function updateProfile(Request $request) 
+    { 
+        $user = $request->user(); 
+ 
+        $request->validate([ 
+            'name'          => 'sometimes|required|string|max:255', 
+            'phone_number'  => ['sometimes', 'required', 'string', 'max:10', Rule::unique('users')->ignore($user->id)], 
+            'dob'           => 'sometimes|required|date_format:Y-m-d', 
+            'country'       => 'sometimes|required|string|max:100', 
+            'city'          => 'sometimes|required|string|max:100', 
+            'financial_goal'=> ['sometimes', 'required', Rule::in(['General Savings', 'Pay off Debt', 'Invest', 'Vacation', 'Large Purchase'])], 
+            'gender'        => ['sometimes', 'required', Rule::in(['Male', 'Female', 'Other', 'male', 'female', 'other'])], 
+            'occupation'    => 'sometimes|required|string|max:255', 
+        ]); 
+ 
+        // Get all request data
+        $data = $request->all();
+        
+        // ✅ Normalize gender to capitalized format before saving
+        if (isset($data['gender'])) {
+            $data['gender'] = ucfirst(strtolower($data['gender']));
+        }
+        
+        // Update user with normalized data
+        $user->update($data); 
+        
+        // ✅ Refresh user to get updated data
+        $user->refresh();
+ 
+        return response()->json([ 
+            'status' => true, 
+            'message' => 'Profile updated successfully', 
+            'user' => $this->formatUserResponse($user) // ✅ Format user response
+        ]); 
+    }
+
+    public function lookupByPhone(Request $request)
+    { 
+        $request->validate([
+            'phone_number' => 'required|string|max:15',
+        ]);
+
+        $user = User::where('phone_number', $request->phone_number)->first();
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No user found with this phone number.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'User found.',
+            'user' => $this->formatUserResponse($user), // ✅ Format user response
+        ], 200);
+    }
+
+    public function firebaseLogin(Request $request)
+    {
+        $request->validate(['firebase_uid' => 'required|string']);
+
+        $user = User::where('firebase_uid', $request->firebase_uid)->first();
+
+        if (!$user) {
+            return response()->json([
+                'status' => false, 
+                'message' => 'User profile not found in our system.'
+            ], 404);
+        }
+
+        $token = $user->createToken('API Token')->plainTextToken;
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Login successful',
+            'token' => $token,
+            'user' => $this->formatUserResponse($user) // ✅ Format user response
+        ]);
+    }
+
+    public function createProfile(Request $request)
+    {
+        $request->validate([
+            'firebase_uid' => 'required|string|unique:users,firebase_uid',
+            'email' => 'required|email|unique:users,email',
+            'name' => 'required|string|max:255',
+            'phone_number' => 'required|string|max:10|unique:users',
+            'dob' => 'required|date_format:Y-m-d',
+            'country' => 'required|string|max:100',
+            'city' => 'required|string|max:100',
+            'financial_goal'=> 'required|in:General Savings,Pay off Debt,Invest,Vacation,Large Purchase',
+            'gender' => 'required|in:Male,Female,Other',
+            'occupation' => 'required|string|max:255',
+        ]);
+
+        $user = User::create([
+            'firebase_uid' => $request->firebase_uid,
+            'email' => $request->email,
+            'name' => $request->name,
+            'phone_number' => $request->phone_number,
+            'dob' => $request->dob,
+            'country' => $request->country,
+            'city' => $request->city,
+            'financial_goal'=> $request->financial_goal,
+            'gender' => $request->gender,
+            'occupation' => $request->occupation,
+            'role' => 'user',
+            'password' => Hash::make(Str::random(16)),
+        ]);
+
+        $token = $user->createToken('API Token')->plainTextToken;
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Profile created successfully',
+            'token' => $token,
+            'user' => $this->formatUserResponse($user) // ✅ Format user response
+        ], 201);
+    }
+
+    public function checkProfileByFirebaseUid(Request $request, $firebase_uid)
+    {
+        $user = User::where('firebase_uid', $firebase_uid)->first();
+
+        if (!$user) {
+            return response()->json([
+                'status' => false, 
+                'message' => 'Profile not found'
+            ], 404);
+        }
+
+        // ✅ FIX: Wrap the response properly with status field
+        return response()->json([
+            'status' => true,
+            'user' => $this->formatUserResponse($user)
+        ], 200);
+    }
+}==== dashboardController.php ==== 
+<?php
+namespace App\Http\Controllers\Api;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Expense;
+use App\Models\User;
+use App\Models\Group;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+use Carbon\Carbon;
+use App\Models\GroupMember;
+use App\Models\Split;
+use App\Models\Category;
+class DashboardController extends Controller
+{
+      public function index()
+    {   
+        
+        
+        $user = Auth::user();
+
+        $totalUsers = 1; // Since this dashboard is per user
+        $totalExpenses = Expense::where('user_id', $user->id)->sum('amount');
+        $totalGroups = Group::where('created_by', $user->id)->count();
+        $totalSplits = Split::where('user_id', $user->id)->count();
+
+        $monthlyExpenses = Expense::where('user_id', $user->id)
+            ->where('expense_date', '>=', now()->subMonths(6))
+            ->selectRaw('DATE_FORMAT(expense_date, "%b %Y") as month, SUM(amount) as total')
+            ->groupBy('month')
+            ->orderByRaw('MIN(expense_date)')
+            ->pluck('total', 'month')
+            ->toArray();
+
+        $expenseTrendLabels = array_keys($monthlyExpenses);
+        $expenseTrendData = array_values($monthlyExpenses);
+
+        $categoryData = Expense::where('user_id', $user->id)
+            ->selectRaw('category, SUM(amount) as total')
+            ->groupBy('category')
+            ->pluck('total', 'category')
+            ->toArray();
+
+        $categoryLabels = array_keys($categoryData);
+        $categoryTotals = array_values($categoryData);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'totalUsers' => $totalUsers,
+                'totalExpenses' => $totalExpenses,
+                'totalGroups' => $totalGroups,
+                'totalSplits' => $totalSplits,
+                'monthlyExpenses' => $monthlyExpenses,
+                'expenseTrendLabels' => $expenseTrendLabels,
+                'expenseTrendData' => $expenseTrendData,
+                'categoryLabels' => $categoryLabels,
+                'categoryTotals' => $categoryTotals,
+            ],
+        ]);
+    }
+}
+==== expenseController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use App\Models\Expense;
+use App\Models\Group;
+use App\Models\Split;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+class ExpenseController extends Controller
+{
+    // ... index() and create() methods are unchanged ...
+      public function index()
+    {
+        $user = Auth::user();
+
+        // 1. Fetch personal expenses (where user is the payer and there's no group)
+        $personalExpenses = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
+            ->latest()
+            ->get();
+
+        // 2. Fetch group expenses for all groups the user is a member of
+        $groupIds = $user->groups()->pluck('groups.id');
+        
+        $groupExpenses = Expense::whereIn('group_id', $groupIds)
+            // ✅ Eager-load the 'splits' relationship, and for each split, load the 'user'.
+            //    Only select the 'id' and 'name' from the user model for efficiency.
+            //    Also load the main 'user' (the payer) of the expense.
+            ->with(['splits.user:id,name', 'user:id,name']) 
+            ->latest()
+            ->get();
+
+        // 3. Merge the two collections and sort by creation date to get a unified, chronological list
+        $allExpenses = $personalExpenses->merge($groupExpenses)->sortByDesc('created_at')->values();
+
+        return response()->json([
+            'success' => true,
+            'expenses' => $allExpenses
+        ]);
+    }
+
+    /**
+     * GET /api/expenses/create
+     * Get data needed to create an expense (e.g., user's groups).
+     */
+    public function create()
+    {
+        $userId = auth()->id();
+
+        $groups = Group::whereHas('users', function ($query) use ($userId) {
+            $query->where('user_id', $userId);
+        })->get();
+
+        return response()->json([
+            'success' => true,
+            'groups' => $groups
+        ]);
+    }
+
+    /**
+     * ✅ REFINED: POST /api/expenses
+     * Store a new expense and its splits. The logic is mostly the same but with
+     * improved robustness and a more helpful response.
+     */
+    public function store(Request $request)
+    {
+        $rules = [
+            'user_id' => 'required|exists:users,id',
+            'group_id' => 'nullable|exists:groups,id',
+            'description' => 'required|string|max:255',
+            'amount' => 'required|numeric|min:0.01',
+            'expense_date' => 'required|date',
+            'category' => 'required|string|max:100',
+            'status' => 'required|in:pending,approved,rejected',
+            'loan_id' => 'nullable|exists:loans,id',
+        ];
+
+        if ($request->group_id) {
+            $rules['method'] = 'required|in:equal,unequal,percentage,shares,adjustment';
+            $rules['splits'] = 'required|array';
+        }
+
+        $request->validate($rules);
+
+        DB::beginTransaction();
+
+        try {
+            // Create the main expense record
+            $expense = Expense::create([
+                'user_id' => $request->user_id,
+                'group_id' => $request->group_id ?? null,
+                'description' => $request->description,
+                'amount' => $request->amount,
+                'expense_date' => $request->expense_date,
+                'category' => $request->category,
+                'status' => $request->status,
+                'notes' => $request->notes ?? null,
+                'loan_id' => $request->loan_id ?? null,
+            ]);
+
+            // Handle splits if it's a group expense
+            if ($request->group_id && $request->splits) {
+                $totalAmount = (float) $request->amount;
+                $splitsInput = $request->splits;
+                $method = $request->method;
+                $payerId = $request->user_id; // The person who paid
+                $splitsToInsert = [];
+                $owedAmounts = [];
+
+                switch ($method) {
+                    case 'equal':
+                        $selectedMembersIds = array_keys($splitsInput);
+                        $numUsers = count($selectedMembersIds);
+                        if ($numUsers === 0) {
+                             throw new \Exception("At least one member must be selected for an equal split.");
+                        }
+                        $perUserAmount = round($totalAmount / $numUsers, 2);
+                        $totalOwed = 0;
+
+                        // Calculate what everyone else owes
+                        foreach ($selectedMembersIds as $uid) {
+                            if ($uid != $payerId) {
+                                $owedAmounts[$uid] = $perUserAmount;
+                                $totalOwed += $perUserAmount;
+                            }
+                        }
+                        // The payer's share is the remaining amount to avoid rounding errors
+                        $payerShare = $totalAmount - $totalOwed;
+                        break;
+
+                    case 'unequal':
+                        // ✅ Use a small tolerance for floating point comparisons
+                        if (abs(array_sum($splitsInput) - $totalAmount) > 0.01) {
+                            throw new \Exception("The sum of unequal splits must equal the total amount.");
+                        }
+                        foreach ($splitsInput as $uid => $val) {
+                             if ($uid != $payerId) $owedAmounts[$uid] = (float) $val;
+                        }
+                        $payerShare = (float) ($splitsInput[$payerId] ?? $totalAmount - array_sum($owedAmounts));
+                        break;
+                    
+                    // You can add cases for 'percentage' and 'shares' here if needed
+                }
+
+                // Record the payer's share (what they effectively spent)
+                $splitsToInsert[] = [
+                    'expense_id' => $expense->id,
+                    'user_id' => $payerId,
+                    'amount' => $payerShare,
+                    'type' => 'lent', // 'lent' here signifies the portion they paid for themselves
+                    'method' => $method,
+                    'created_at' => now(), 'updated_at' => now(),
+                ];
+
+                // Record what other members owe
+                foreach ($owedAmounts as $uid => $amount) {
+                    $splitsToInsert[] = [
+                        'expense_id' => $expense->id,
+                        'user_id' => $uid,
+                        'amount' => $amount,
+                        'type' => 'owed',
+                        'method' => $method,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ];
+                }
+
+                Split::insert($splitsToInsert);
+
+                // This part for updating user totals can be handled by an observer/event for cleaner code, but this works.
+                $allSplitUserIds = collect($splitsToInsert)->pluck('user_id')->unique();
+                foreach ($allSplitUserIds as $uid) {
+                    if ($u = User::find($uid)) {
+                        $u->updateTotals();
+                    }
+                }
+            }
+
+            DB::commit();
+            
+            // ✅ Return the newly created expense with its splits pre-loaded.
+            //    This allows the Flutter app to update its state instantly without a separate API call.
+            $expense->load(['splits.user:id,name', 'user:id,name']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Expense created successfully!',
+                'expense' => $expense
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage()
+            ], 422); // 422 Unprocessable Entity is a good status for validation/logic errors
+        }
+    }
+
+    /**
+     * DELETE /api/expenses/{expense}
+     * Deletes an expense and its related splits.
+     */
+    public function destroy(Request $request, Expense $expense)
+    {
+        $user = $request->user();
+        $isOwner = $user->id === $expense->user_id;
+        $isGroupAdmin = false;
+    
+        if ($expense->group_id) {
+            $group = Group::find($expense->group_id);
+            if ($group && $group->created_by === $user->id) {
+                $isGroupAdmin = true;
+            }
+        }
+    
+        if (!$isOwner && !$isGroupAdmin) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. You are not the owner of this expense or the group admin.'
+            ], 403);
+        }
+    
+        DB::beginTransaction();
+    
+        try {
+            // Note: The logic to update user totals upon deletion should be in the Expense model's 'deleting' event.
+            // This keeps the controller clean. Your provided Expense model has this, which is great.
+            $expense->delete();
+    
+            DB::commit();
+    
+            return response()->json([
+                'success' => true,
+                'message' => 'Expense deleted successfully!'
+            ], 200);
+    
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    // HELPER METHODS (UNCHANGED)
+    // -------------------------------------------------------------------
+
+    public function getBudgetLeft($groupId)
+    {
+        $group = Group::find($groupId);
+        if (!$group) {
+            return response()->json(['budgetLeft' => 0]);
+        }
+
+        $totalSpent = $group->expenses()->sum('amount');
+        $budgetLeft = max($group->budget - $totalSpent, 0);
+
+        return response()->json(['budgetLeft' => $budgetLeft]);
+    }
+
+    public function checkBudget($groupId, $amount)
+    {
+        $group = Group::find($groupId);
+        if (!$group) {
+            return response()->json(['error' => 'Group not found'], 404);
+        }
+
+        $totalSpent = $group->expenses()->sum('amount');
+        $budget = (float) $group->budget ?? 0;
+        $carryForward = (float) $group->carry_forward_balance ?? 0;
+        $newTotal = (float) $totalSpent + (float) $amount;
+
+        return response()->json([
+            'budget' => $budget,
+            'carry_forward' => $carryForward,
+            'spent' => (float) $totalSpent,
+            'new_total' => $newTotal,
+            'exceeded' => $newTotal > ($budget + $carryForward),
+        ]);
+    }
+
+    public function checkPersonalBudget($amount)
+    {
+        $user = Auth::user();
+
+        if (!$user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $totalSpent = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
+            ->sum('amount');
+        
+        $budgetData = $user->budget; // budget is a JSON column
+        $budget = (float) ($budgetData['total'] ?? 0.0);
+        $newTotal = $totalSpent + (float)$amount;
+
+        return response()->json([
+            'budget' => $budget,
+            'spent' => $totalSpent,
+            'new_total' => $newTotal,
+            'budgetLeft' => max($budget - $newTotal, 0),
+            'exceeded' => $newTotal > $budget,
+        ]);
+    }
+}==== groupController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use App\Models\Group;
+use App\Models\Expense;
+use App\Models\GroupMember;
+use App\Models\User;
+use Carbon\Carbon;
+
+class GroupController extends Controller
+{
+    /**
+     * GET /api/groups
+     * Get all groups of the authenticated user with budget and members
+     */
+      public function index()
+    {
+        $user = Auth::user();
+
+        $groups = $user->groups()
+            ->withSum('expenses', 'amount')
+            ->withCount('members')
+            ->get()
+            ->map(function ($group) {
+                $totalSpent = $group->expenses_sum_amount ?? 0;
+                $budgetLeft = max($group->budget - $totalSpent, 0);
+
+                return [
+                    'id'             => $group->id,
+                    'name'           => $group->name,
+                    'created_by'     => $group->created_by,
+                    'is_permanent'   => (bool) $group->permanent,
+                    'is_communal'    => (bool) $group->is_communal, // ✅ ADD THIS LINE
+                    'created_at'     => $group->created_at->toIso8601String(),
+                    'budget'         => (float) $group->budget,
+                    'total_spent'    => (float) $totalSpent,
+                    'budget_left'    => (float) $budgetLeft,
+                    'category'       => $group->category,
+                    'members'        => [],
+                    'members_count'  => $group->members_count,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'groups'  => $groups,
+        ]);
+    }
+
+    public function store(Request $request)
+{
+    $request->validate([
+        'name'        => 'required|string|max:255',
+        'budget'      => 'required|numeric|min:0',
+        'is_permanent'=> 'sometimes|boolean',
+        'category'    => 'required|in:expense,income,loans,investment',
+        'is_communal' => 'required|boolean',
+    ]);
+
+    $user = Auth::user();
+
+    // ✅ THIS SINGLE LINE DOES BOTH:
+    // 1. Creates the group.
+    // 2. Automatically attaches the authenticated user ($user) to the group.
+    $group = $user->groups()->create([
+        'name'                  => $request->name,
+        'budget'                => $request->budget,
+        'permanent'             => $request->is_permanent ?? false,
+        'is_communal'           => $request->is_communal,
+        'created_by'            => $user->id,
+        'category'              => $request->category,
+    ]);
+    
+    // ✅ REMOVED: The redundant line that caused the error is now gone.
+    // $group->users()->attach($user->id); 
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Group created successfully',
+        'group'   => $group,
+    ], 201);
+}
+
+
+    // START OF ADDED CODE 
+    /** 
+     * GET /api/groups/{id} 
+     * Get details for a single group 
+     */ 
+    public function show($id) 
+{ 
+    $user = Auth::user(); 
+    $group = $user->groups()->findOrFail($id); 
+
+    $totalSpent = $group->expenses()->sum('amount'); 
+    $budgetLeft = max($group->budget - $totalSpent, 0); 
+
+    $groupData = [ 
+        'id'             => $group->id, 
+        'name'           => $group->name, 
+        'description'    => $group->description, 
+        'budget'         => (float) $group->budget, 
+        'created_by'     => $group->created_by, 
+        'is_permanent'   => (bool) $group->permanent, 
+        'is_communal'    => (bool) $group->is_communal, // ✅ ADD THIS LINE
+        'created_at'     => $group->created_at->toIso8601String(), 
+        'total_spent'    => (float) $totalSpent, 
+        'budget_left'    => (float) $budgetLeft, 
+        'carry_forward'  => $group->carry_forward_balance, 
+        'category'       => $group->category, 
+        'members'        => $group->users->pluck('name'), // Note: It's better to return user objects
+        'members_count'  => $group->users->count(),
+    ]; 
+     
+    return response()->json([ 
+        'success' => true, 
+        'group'   => $groupData, 
+    ]); 
+}
+    
+    public function update(Request $request, $id) {
+        $request->validate([
+        'name' => 'sometimes|required|string|max:255',
+        'description' => 'nullable|string|max:255',
+        'budget' => 'sometimes|required|numeric|min:0',
+        'permanent' => 'sometimes|boolean',
+        'category' => 'sometimes|required|in:expense,income,loans,investment',
+        ]);
+        
+        $group = Group::findOrFail($id);
+        $user = Auth::user();
+        
+        // START OF MODIFIED CODE - Better Authorization
+        // Only the creator of the group can update it.
+        if ($group->created_by !== $user->id) {
+        return response()->json(['success' => false, 'message' => 'Unauthorized. Only the group admin can edit details.'], 403);
+        }
+        // END OF MODIFIED CODE
+        
+        // Calculate budget difference if budget is being updated
+        if ($request->has('budget')) {
+        $difference = $request->budget - $group->budget;
+        $group->budget_left = max($group->budget_left + $difference, 0);
+        }
+        
+        // Update the group with only the fields that were sent in the request
+        $group->fill($request->only(['name', 'description', 'budget', 'permanent', 'category']));
+        $group->save();
+        
+        return response()->json([
+        'success' => true,
+        'message' => 'Group updated successfully',
+        'group' => $group,
+        ]);
+        }
+    /**
+     * PATCH /api/groups/{id}/budget
+     * Update only the budget (AJAX style)
+     */
+    public function updateBudget(Request $request, $id)
+    {
+        $request->validate([
+            'budget' => 'required|numeric|min:0',
+        ]);
+
+        $group = Group::findOrFail($id);
+
+        if ($group->created_by !== auth()->id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $difference         = $request->budget - $group->budget;
+        $group->budget      = $request->budget;
+        $group->budget_left = max($group->budget_left + $difference, 0);
+        $group->save();
+
+        return response()->json([
+            'success'       => true,
+            'message'       => 'Budget updated successfully',
+            'budget'        => $group->budget,
+            'budget_left'   => $group->budget_left,
+        ]);
+    }
+
+    /**
+     * POST /api/groups/{groupId}/members
+     * Add a member to group
+     */
+    public function addMember(Request $request, $groupId)
+    {
+        $group = Group::findOrFail($groupId);
+
+        if ($group->created_by !== auth()->id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $validated = $request->validate([
+            'phone_number' => 'required|string|exists:users,phone_number',
+        ]);
+
+        $user = User::where('phone_number', $validated['phone_number'])->first();
+
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'User not found'], 404);
+        }
+
+        $exists = GroupMember::where('group_id', $groupId)
+            ->where('user_id', $user->id)
+            ->exists();
+
+        if ($exists) {
+            return response()->json(['success' => false, 'message' => 'User already a member']);
+        }
+
+        GroupMember::create([
+            'group_id' => $groupId,
+            'user_id'  => $user->id,
+        ]);
+
+        return response()->json(['success' => true, 'message' => 'Member added successfully']);
+    }
+
+    /**
+     * GET /api/groups/{groupId}/monthly-expenses
+     * Get monthly expenses of a group
+     */
+    public function monthlyExpenses($groupId)
+    {
+        $group = Group::with('users')->findOrFail($groupId);
+
+        if (!$group->users->contains(auth()->id())) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $startDate = Carbon::now()->startOfMonth();
+        $endDate   = Carbon::now()->endOfMonth();
+
+        $userExpenses = $group->users->map(function ($user) use ($groupId, $startDate, $endDate) {
+            $spent = $user->expenses()
+                ->where('group_id', $groupId)
+                ->whereBetween('expense_date', [$startDate, $endDate])
+                ->sum('amount');
+
+            return [
+                'name'  => $user->name,
+                'spent' => $spent,
+            ];
+        });
+
+        return response()->json([
+            'success'        => true,
+            'group'          => $group->name,
+            'user_expenses'  => $userExpenses,
+            'total_spent'    => $userExpenses->sum('spent'),
+            'budget'         => $group->budget,
+            'budget_left'    => $group->budget_left,
+        ]);
+    }
+
+    /**
+     * DELETE /api/groups/{id}
+     * Delete a group
+     */
+    public function destroy($id)
+    {
+        $user  = Auth::user();
+        $group = $user->groups()->findOrFail($id);
+        $group->delete();
+
+        return response()->json(['success' => true, 'message' => 'Group deleted successfully']);
+    }
+
+    /**
+     * GET /api/groups/{id}/users
+     * Get all users of a group
+     */
+    public function getUsers($id)
+    {
+        $group = Group::with('users')->find($id);
+
+        if (!$group) {
+            return response()->json(['success' => false, 'message' => 'Group not found'], 404);
+        }
+
+        $users = $group->users->map(function ($user) {
+            return [
+                'id'   => $user->id,
+                'name' => $user->name,
+            ];
+        });
+
+        return response()->json(['success' => true, 'users' => $users]);
+    }
+
+    /**
+     * GET /api/groups/{groupId}/monthly-analytics
+     * Get monthly analytics (weekly + category wise)
+     */
+    public function monthlyAnalytics($groupId)
+    {
+        $group = Group::with('users')->findOrFail($groupId);
+
+        if (!$group->users->contains(auth()->id())) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $startOfMonth = Carbon::now()->startOfMonth();
+        $endOfMonth   = Carbon::now()->endOfMonth();
+
+        $weeklyExpenses = Expense::selectRaw('YEAR(expense_date) as year, WEEK(expense_date,1) as week, SUM(amount) as total')
+            ->where('group_id', $groupId)
+            ->whereBetween('expense_date', [$startOfMonth, $endOfMonth])
+            ->groupBy('year', 'week')
+            ->orderBy('week')
+            ->get();
+
+        $categoryExpenses = Expense::selectRaw('category, SUM(amount) as total')
+            ->where('group_id', $groupId)
+            ->whereBetween('expense_date', [$startOfMonth, $endOfMonth])
+            ->groupBy('category')
+            ->get();
+
+        return response()->json([
+            'success'          => true,
+            'group'            => $group->name,
+            'weekly_expenses'  => $weeklyExpenses,
+            'category_expenses'=> $categoryExpenses,
+        ]);
+    }
+
+    /**
+     * GET /api/groups/{groupId}/yearly-analytics
+     * Get yearly analytics (year wise + category wise)
+     */
+    public function yearlyAnalytics($groupId)
+    {
+        $group = Group::with('users')->findOrFail($groupId);
+
+        if (!$group->users->contains(auth()->id())) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $yearlyExpenses = Expense::selectRaw('YEAR(expense_date) as year, SUM(amount) as total_yearly_expense')
+            ->where('group_id', $groupId)
+            ->groupBy('year')
+            ->orderBy('year')
+            ->get();
+
+        $categoryExpenses = Expense::selectRaw('category, SUM(amount) as total')
+            ->where('group_id', $groupId)
+            ->groupBy('category')
+            ->pluck('total', 'category');
+
+        return response()->json([
+            'success'           => true,
+            'group'             => $group->name,
+            'yearly_expenses'   => $yearlyExpenses,
+            'category_expenses' => $categoryExpenses,
+        ]);
+    }
+
+    public function leave(Request $request, $id) 
+    { 
+        $user = $request->user(); 
+        $group = Group::findOrFail($id); 
+ 
+        // The `detach` method removes the entry from the pivot table (`groups_member`) 
+        $user->groups()->detach($group->id); 
+ 
+        // Optional: If the creator leaves, you might want to assign a new admin 
+        // or handle it in some way. For now, we just let them leave. 
+ 
+        return response()->json([ 
+            'success' => true, 
+            'message' => 'You have successfully left the group.' 
+        ]); 
+    }
+
+
+
+}
+==== incomeController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Income;
+use App\Models\Saving;
+use App\Models\SavingsContribution;
+use Illuminate\Support\Facades\Auth;
+
+class incomeController extends Controller
+{
+     /**
+     * GET /api/incomes
+     * List all incomes of authenticated user
+     */
+    public function index()
+    {
+        $incomes = Income::where('user_id', Auth::id())
+            ->orderBy('income_date', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'incomes' => $incomes,
+        ]);
+    }
+ 
+    /**
+     * POST /api/incomes
+     * Store new income and make contributions to savings goals
+     */
+    public function store(Request $request)
+    {
+        $request->validate([
+            'source'                 => 'required|string|max:255',
+            'amount'                 => 'required|numeric|min:0',
+            'income_date'            => 'required|date',
+            'contribution_percentage'=> 'required|numeric|min:0|max:100',
+            'loan_id'                => 'nullable|exists:loans,id',
+        ]);
+
+        // 1️⃣ Create Income
+        $income = Income::create([
+            'user_id'     => Auth::id(),
+            'source'      => $request->source,
+            'amount'      => $request->amount,
+            'income_date' => $request->income_date,
+            'notes'       => $request->notes,
+            'loan_id'     => $request->loan_id,
+        ]);
+
+        // 2️⃣ Automatic contribution to active savings goals
+        $userGoals = Saving::where('user_id', Auth::id())
+            ->where('status', 'active')
+            ->get();
+
+        $contributionPercentage = $request->contribution_percentage / 100;
+
+        foreach ($userGoals as $goal) {
+            $contributionAmount = $income->amount * $contributionPercentage;
+
+            // Update goal balance
+            $goal->current_amount += $contributionAmount;
+            $goal->save();
+
+            // Save contribution log
+            SavingsContribution::create([
+                'goal_id' => $goal->id,
+                'user_id' => Auth::id(),
+                'amount'  => $contributionAmount,
+                'date'    => $income->income_date,
+                'note'    => 'Auto contribution from income #' . $income->id
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Income added and contributions made to savings goals',
+            'income'  => $income
+        ]);
+    }
+
+    /**
+     * PUT /api/incomes/{id}
+     * Update existing income
+     */
+    public function update(Request $request, $id)
+    {
+        $request->validate([
+            'source'      => 'required|string|max:255',
+            'amount'      => 'required|numeric|min:0',
+            'income_date' => 'required|date',
+        ]);
+
+        $income = Income::where('user_id', Auth::id())->findOrFail($id);
+        $income->update($request->only(['source','amount','income_date','notes']));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Income updated successfully',
+            'income'  => $income
+        ]);
+    }
+
+    /**
+     * DELETE /api/incomes/{id}
+     * Delete income
+     */
+    public function destroy($id)
+    {
+        $income = Income::where('user_id', Auth::id())->findOrFail($id);
+        $income->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Income deleted successfully'
+        ]);
+    }
+}
+==== investmentController.php ==== 
+<?php
+
+namespace App\Http\Controllers\api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+
+use App\Models\Investment;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule; // <-- ADD THIS LINE
+
+class investmentController extends Controller
+{
+    /**
+     * Display a listing of the user's investments.
+     */
+      public function index()
+    {
+        $investments = Investment::where('user_id', Auth::id())
+            ->orderBy('investment_date', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'investments' => $investments
+        ]);
+    }
+
+    /**
+     * Store a newly created investment.
+     */
+    public function store(Request $request)
+    {
+        // Base validation rules (common for all types)
+        $rules = [
+            'investment_name' => 'required|string|max:255',
+            'type' => ['required', Rule::in([
+                'stocks', 'mutualFund', 'fixedDeposit', 'gold', 'realEstate',
+                'ppf', 'nps', 'bonds', 'cryptocurrency', 'insurance', 
+                'epf', 'recurringDeposit', 'others'
+            ])],
+            'investment_date' => 'required|date',
+            'notes' => 'nullable|string',
+        ];
+
+        // Type-specific validation rules
+        switch ($request->type) {
+            case 'stocks':
+                $rules = array_merge($rules, [
+                    'stock_symbol' => 'required|string|max:20',
+                    'number_of_shares' => 'required|numeric|min:0',
+                    'purchase_price_per_share' => 'required|numeric|min:0',
+                    'current_price_per_share' => 'nullable|numeric|min:0',
+                    'broker_name' => 'nullable|string|max:255',
+                ]);
+                break;
+
+            case 'mutualFund':
+                $rules = array_merge($rules, [
+                    'fund_name' => 'required|string|max:255',
+                    'fund_house' => 'nullable|string|max:255',
+                    'folio_number' => 'nullable|string|max:50',
+                    'is_sip' => 'boolean',
+                    'number_of_units' => 'nullable|numeric|min:0',
+                    'purchase_nav' => 'nullable|numeric|min:0',
+                    'current_nav' => 'nullable|numeric|min:0',
+                    'sip_amount' => 'nullable|numeric|min:0',
+                    'sip_start_date' => 'nullable|date',
+                    'sip_frequency' => 'nullable|string',
+                    'sip_installments_completed' => 'nullable|integer|min:0',
+                ]);
+                break;
+
+            case 'fixedDeposit':
+                $rules = array_merge($rules, [
+                    'bank_name' => 'required|string|max:255',
+                    'principal_amount' => 'required|numeric|min:0',
+                    'interest_rate' => 'required|numeric|min:0',
+                    'tenure_months' => 'required|integer|min:1',
+                    'maturity_date' => 'nullable|date',
+                    'interest_payout_frequency' => 'nullable|string',
+                    'fd_number' => 'nullable|string|max:50',
+                ]);
+                break;
+
+            case 'gold':
+                $rules = array_merge($rules, [
+                    'gold_type' => 'required|string',
+                    'weight_in_grams' => 'required|numeric|min:0',
+                    'purchase_rate_per_gram' => 'required|numeric|min:0',
+                    'current_rate_per_gram' => 'nullable|numeric|min:0',
+                    'purity' => 'nullable|string',
+                    'gold_form' => 'nullable|string',
+                    'making_charges' => 'nullable|numeric|min:0',
+                    'platform' => 'nullable|string',
+                    'sgb_issue_date' => 'nullable|date',
+                ]);
+                break;
+
+            case 'realEstate':
+                $rules = array_merge($rules, [
+                    'property_type' => 'required|string',
+                    'property_subtype' => 'nullable|string',
+                    'location' => 'nullable|string',
+                    'area_value' => 'nullable|numeric|min:0',
+                    'area_unit' => 'nullable|string',
+                    'purchase_price' => 'nullable|numeric|min:0',
+                    'registration_costs' => 'nullable|numeric|min:0',
+                    'current_market_value' => 'nullable|numeric|min:0',
+                    'has_loan' => 'boolean',
+                    'loan_amount' => 'nullable|numeric|min:0',
+                    'loan_interest_rate' => 'nullable|numeric|min:0',
+                    'emi_amount' => 'nullable|numeric|min:0',
+                    'loan_start_date' => 'nullable|date',
+                    'loan_tenure_years' => 'nullable|integer|min:1',
+                    'is_rented' => 'boolean',
+                    'monthly_rent' => 'nullable|numeric|min:0',
+                    'property_registration_number' => 'nullable|string',
+                ]);
+                break;
+
+            case 'ppf':
+                $rules = array_merge($rules, [
+                    'bank_name' => 'required|string|max:255',
+                    'ppf_account_number' => 'nullable|string|max:50',
+                    'ppf_opening_date' => 'nullable|date',
+                    'is_annual_contribution' => 'boolean',
+                    'annual_contribution' => 'nullable|numeric|min:0',
+                    'years_completed' => 'nullable|integer|min:0',
+                    'current_balance' => 'nullable|numeric|min:0',
+                    'ppf_interest_rate' => 'nullable|numeric|min:0',
+                ]);
+                break;
+
+            case 'nps':
+                $rules = array_merge($rules, [
+                    'pran_number' => 'required|string|max:12',
+                    'nps_tier' => 'nullable|string',
+                    'contribution_frequency' => 'nullable|string',
+                    'contribution_amount' => 'nullable|numeric|min:0',
+                    'number_of_contributions' => 'nullable|integer|min:0',
+                    'current_corpus_value' => 'nullable|numeric|min:0',
+                    'equity_allocation' => 'nullable|numeric|min:0|max:100',
+                    'corporate_bond_allocation' => 'nullable|numeric|min:0|max:100',
+                    'government_securities_allocation' => 'nullable|numeric|min:0|max:100',
+                    'pension_fund_manager' => 'nullable|string',
+                    'date_of_birth' => 'nullable|date',
+                ]);
+                break;
+
+            case 'bonds':
+                $rules = array_merge($rules, [
+                    'bond_type' => 'required|string',
+                    'bond_issuer' => 'required|string|max:255',
+                    'isin_code' => 'nullable|string|max:20',
+                    'number_of_bonds' => 'nullable|integer|min:0',
+                    'face_value_per_bond' => 'nullable|numeric|min:0',
+                    'purchase_price_per_bond' => 'nullable|numeric|min:0',
+                    'coupon_rate' => 'nullable|numeric|min:0',
+                    'interest_payment_frequency' => 'nullable|string',
+                    'bond_maturity_date' => 'nullable|date',
+                    'current_market_price_per_bond' => 'nullable|numeric|min:0',
+                    'total_interest_received' => 'nullable|numeric|min:0',
+                    'credit_rating' => 'nullable|string',
+                    'is_tax_free' => 'boolean',
+                ]);
+                break;
+
+            case 'cryptocurrency':
+                $rules = array_merge($rules, [
+                    'crypto_name' => 'required|string|max:100',
+                    'crypto_symbol' => 'required|string|max:10',
+                    'number_of_coins' => 'required|numeric|min:0',
+                    'purchase_price_per_coin' => 'required|numeric|min:0',
+                    'current_price_per_coin' => 'nullable|numeric|min:0',
+                    'crypto_exchange' => 'nullable|string',
+                    'wallet_address' => 'nullable|string',
+                    'is_staking' => 'boolean',
+                    'staking_apy' => 'nullable|numeric|min:0',
+                    'staking_rewards' => 'nullable|numeric|min:0',
+                ]);
+                break;
+
+            case 'insurance':
+                $rules = array_merge($rules, [
+                    'insurance_type' => 'required|string',
+                    'insurance_company' => 'required|string|max:255',
+                    'policy_number' => 'nullable|string|max:50',
+                    'policy_term_years' => 'nullable|integer|min:1',
+                    'premium_frequency' => 'nullable|string',
+                    'premium_amount' => 'nullable|numeric|min:0',
+                    'total_premiums_paid' => 'nullable|numeric|min:0',
+                    'sum_assured' => 'nullable|numeric|min:0',
+                    'current_fund_value' => 'nullable|numeric|min:0',
+                    'policy_start_date' => 'nullable|date',
+                    'bonus_declared' => 'nullable|numeric|min:0',
+                ]);
+                break;
+
+            case 'epf':
+                $rules = array_merge($rules, [
+                    'employer_name' => 'required|string|max:255',
+                    'uan_number' => 'nullable|string|max:12',
+                    'monthly_employee_contribution' => 'nullable|numeric|min:0',
+                    'monthly_employer_contribution' => 'nullable|numeric|min:0',
+                    'months_contributed' => 'nullable|integer|min:0',
+                    'epf_current_balance' => 'nullable|numeric|min:0',
+                    'epf_interest_rate' => 'nullable|numeric|min:0',
+                ]);
+                break;
+
+            case 'recurringDeposit':
+                $rules = array_merge($rules, [
+                    'rd_bank_name' => 'required|string|max:255',
+                    'rd_account_number' => 'nullable|string|max:50',
+                    'monthly_installment' => 'required|numeric|min:0',
+                    'rd_tenure_months' => 'required|integer|min:1',
+                    'rd_interest_rate' => 'nullable|numeric|min:0',
+                    'rd_start_date' => 'nullable|date',
+                    'installments_paid' => 'nullable|integer|min:0',
+                ]);
+                break;
+
+            case 'others':
+                $rules = array_merge($rules, [
+                    'amount' => 'required|numeric|min:0',
+                    'current_value' => 'nullable|numeric|min:0',
+                ]);
+                break;
+        }
+
+        $validated = $request->validate($rules);
+
+        $investment = Investment::create(array_merge($validated, [
+            'user_id' => Auth::id()
+        ]));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Investment created successfully',
+            'investment' => $investment
+        ], 201);
+    }
+
+    /**
+     * Show a single investment.
+     */
+    public function show(Investment $investment)
+    {
+        if ($investment->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'investment' => $investment
+        ]);
+    }
+
+    /**
+     * Update an existing investment.
+     */
+    public function update(Request $request, Investment $investment)
+    {
+        if ($investment->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        // Allow partial updates - all fields are optional
+        $rules = [
+            'investment_name' => 'sometimes|string|max:255',
+            'investment_date' => 'sometimes|date',
+            'notes' => 'nullable|string',
+        ];
+
+        // Add type-specific rules dynamically based on what's being updated
+        // For simplicity, we'll allow any field to be updated without strict type checking
+        // You can add the same type-specific validation as in store() if needed
+
+        $validated = $request->validate($rules);
+
+        // Allow updating any field that exists in fillable
+        $updateData = $request->only($investment->getFillable());
+        
+        $investment->update($updateData);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Investment updated successfully',
+            'investment' => $investment->fresh()
+        ]);
+    }
+
+    /**
+     * Delete an investment.
+     */
+    public function destroy(Investment $investment)
+    {
+        if ($investment->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $investment->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Investment deleted successfully'
+        ], 200);
+    }
+}==== LoanController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Loan;
+use App\Models\LoanPayment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class LoanController extends Controller
+{
+    /**
+     * Display a listing of the resource. Returns JSON.
+     */
+     public function index()
+    {
+        $user = Auth::user();
+        $loans = Loan::where('user_id', $user->id)
+                     ->orderBy('loan_date', 'desc')
+                     ->get();
+
+        return response()->json([
+            'success' => true,
+            'borrowed' => $loans->where('loan_type', 'borrowed')->values(),
+            'lent' => $loans->where('loan_type', 'lent')->values(),
+        ]);
+    }
+
+    /**
+     * Store a newly created resource in storage.
+     * 
+     * ✅ IMPORTANT: This expects dates in 'Y-m-d' format from Flutter
+     * The validation rule 'date_format:Y-m-d' ensures this
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'loan_type' => 'required|in:borrowed,lent',
+            'party_name' => 'required|string|max:255',
+            'principal_amount' => 'required|numeric|min:0.01',
+            'interest_rate' => 'nullable|numeric|min:0',
+            'loan_date' => 'required|date_format:Y-m-d', // ✅ Expects YYYY-MM-DD
+            'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:loan_date', // ✅ Expects YYYY-MM-DD
+            'notes' => 'nullable|string',
+            'interest_type' => 'nullable|in:simple,compound',
+            'compound_frequency' => 'nullable|in:monthly,quarterly,yearly',
+            'interest_application' => 'nullable|in:fixed,dynamic',
+            'late_fee_amount' => 'nullable|numeric|min:0',
+            'late_fee_type' => 'nullable|in:fixed,percentage,daily',
+            'has_installments' => 'nullable|boolean',
+            'installment_count' => 'nullable|integer|min:2',
+            'installment_frequency' => 'nullable|string',
+        ]);
+
+        $loan = Loan::create([
+            'user_id' => Auth::id(),
+            'remaining_balance' => $validated['principal_amount'],
+            'loan_type' => $validated['loan_type'],
+            'party_name' => $validated['party_name'],
+            'principal_amount' => $validated['principal_amount'],
+            'interest_rate' => $validated['interest_rate'] ?? 0,
+            'loan_date' => $validated['loan_date'], // ✅ Stored as YYYY-MM-DD
+            'due_date' => $validated['due_date'] ?? null, // ✅ Stored as YYYY-MM-DD
+            'notes' => $validated['notes'] ?? null,
+            'interest_type' => $validated['interest_type'] ?? 'simple',
+            'compound_frequency' => $validated['compound_frequency'] ?? null,
+            'interest_application' => $validated['interest_application'] ?? 'fixed',
+            'late_fee_amount' => $validated['late_fee_amount'] ?? 0,
+            'late_fee_type' => $validated['late_fee_type'] ?? 'fixed',
+            'has_installments' => $validated['has_installments'] ?? false,
+            'installment_count' => $validated['installment_count'] ?? null,
+            'installment_frequency' => $validated['installment_frequency'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loan created successfully',
+            'loan' => $loan->fresh(), // ✅ Returns with appended attributes
+        ], 201);
+    }
+
+    /**
+     * Display the specified resource.
+     */
+    public function show(Loan $loan)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $loan->load('payments');
+
+        return response()->json([
+            'success' => true,
+            'loan' => $loan,
+            'payments' => $loan->payments
+        ]);
+    }
+
+    /**
+     * Update the specified resource in storage.
+     */
+    public function update(Request $request, Loan $loan)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You do not have permission to update this loan.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'loan_type' => 'required|in:borrowed,lent',
+            'party_name' => 'required|string|max:255',
+            'principal_amount' => 'required|numeric|min:0.01',
+            'interest_rate' => 'nullable|numeric|min:0|max:100',
+            'loan_date' => 'required|date_format:Y-m-d', // ✅ Expects YYYY-MM-DD
+            'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:loan_date', // ✅ Expects YYYY-MM-DD
+            'notes' => 'nullable|string',
+            'interest_type' => 'nullable|in:simple,compound',
+            'compound_frequency' => 'nullable|in:monthly,quarterly,yearly',
+            'interest_application' => 'nullable|in:fixed,dynamic',
+            'late_fee_amount' => 'nullable|numeric|min:0',
+            'late_fee_type' => 'nullable|in:fixed,percentage,daily',
+            'has_installments' => 'nullable|boolean',
+            'installment_count' => 'nullable|integer|min:2',
+            'installment_frequency' => 'nullable|string',
+        ]);
+
+        $amountPaid = $loan->principal_amount - $loan->remaining_balance;
+
+        if ($validated['principal_amount'] < $amountPaid) {
+            return response()->json([
+                'success' => false,
+                'message' => "Principal amount cannot be less than the amount already paid (₹{$amountPaid})",
+                'errors' => [
+                    'principal_amount' => ["Amount already paid is ₹{$amountPaid}. New principal must be at least this amount."]
+                ]
+            ], 422);
+        }
+
+        $remainingBalance = $loan->remaining_balance;
+        if ($validated['principal_amount'] != $loan->principal_amount) {
+            $remainingBalance = $validated['principal_amount'] - $amountPaid;
+        }
+
+        $loan->update([
+            'loan_type' => $validated['loan_type'],
+            'party_name' => $validated['party_name'],
+            'principal_amount' => $validated['principal_amount'],
+            'remaining_balance' => $remainingBalance,
+            'interest_rate' => $validated['interest_rate'] ?? 0,
+            'loan_date' => $validated['loan_date'],
+            'due_date' => $validated['due_date'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+            'interest_type' => $validated['interest_type'] ?? 'simple',
+            'compound_frequency' => $validated['compound_frequency'] ?? null,
+            'interest_application' => $validated['interest_application'] ?? 'fixed',
+            'late_fee_amount' => $validated['late_fee_amount'] ?? 0,
+            'late_fee_type' => $validated['late_fee_type'] ?? 'fixed',
+            'has_installments' => $validated['has_installments'] ?? false,
+            'installment_count' => $validated['installment_count'] ?? null,
+            'installment_frequency' => $validated['installment_frequency'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loan updated successfully',
+            'loan' => $loan->fresh(),
+        ]);
+    }
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(Loan $loan)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You do not have permission to delete this loan.'
+            ], 403);
+        }
+
+        $paymentsCount = $loan->payments()->count();
+        if ($paymentsCount > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete loan with existing payments. Please remove all payments first or settle the loan instead.'
+            ], 409);
+        }
+
+        $loan->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loan deleted successfully'
+        ]);
+    }
+
+/**
+ * Settle a loan (mark as completed).
+ * ✅ Records interest and late fees as income/expense when settling
+ * ✅ Stores snapshot values to prevent data integrity issues
+ */
+public function settle(Loan $loan)
+{
+    if ($loan->user_id !== Auth::id()) {
+        return response()->json([
+            'success' => false,
+            'message' => 'You do not have permission to settle this loan.'
+        ], 403);
+    }
+
+    if ($loan->status === 'completed') {
+        return response()->json([
+            'success' => false,
+            'message' => 'This loan is already marked as completed.'
+        ], 409);
+    }
+
+    if ($loan->remaining_balance > 0) {
+        return response()->json([
+            'success' => false,
+            'message' => "Loan still has an outstanding balance of ₹{$loan->remaining_balance}. Please record all payments first."
+        ], 409);
+    }
+
+    \Log::info('🔵 SETTLE METHOD CALLED', [
+        'loan_id' => $loan->id,
+        'party_name' => $loan->party_name,
+        'loan_type' => $loan->loan_type,
+        'status_before' => $loan->status,
+    ]);
+
+    DB::beginTransaction();
+    try {
+        // ✅ STEP 1: Calculate interest and late fees BEFORE changing status
+        // This is crucial - we must calculate while loan is still 'active'
+        $totalInterest = ceil($loan->total_interest);
+        $totalLateFees = ceil($loan->total_late_fee);
+        $totalAmount = $totalInterest + $totalLateFees;
+
+        \Log::info('💰 SETTLEMENT CALCULATIONS (BEFORE STATUS CHANGE)', [
+            'loan_id' => $loan->id,
+            'status' => $loan->status,
+            'is_overdue' => $loan->isOverdue(),
+            'days_overdue' => $loan->days_overdue,
+            'total_interest' => $totalInterest,
+            'total_late_fees' => $totalLateFees,
+            'total_amount' => $totalAmount,
+        ]);
+
+        // ✅ STEP 2: Store the calculated values as snapshots
+        // These values are frozen and won't change even if status changes
+        $loan->settled_interest = $totalInterest;
+        $loan->settled_late_fee = $totalLateFees;
+        $loan->settled_at = now();
+        $loan->status = 'completed';
+        $loan->save();
+
+        \Log::info('📸 SETTLEMENT SNAPSHOT SAVED', [
+            'loan_id' => $loan->id,
+            'settled_interest' => $loan->settled_interest,
+            'settled_late_fee' => $loan->settled_late_fee,
+            'settled_at' => $loan->settled_at,
+            'status_after' => $loan->status,
+        ]);
+
+        // ✅ STEP 3: Create income/expense record with the snapshot values
+        if ($totalAmount > 0) {
+            \Log::info('📝 CREATING INCOME/EXPENSE RECORD', [
+                'loan_id' => $loan->id,
+                'amount' => $totalAmount,
+                'type' => $loan->loan_type === 'lent' ? 'INCOME' : 'EXPENSE',
+            ]);
+
+            // Build description
+            $description = [];
+            if ($totalInterest > 0) {
+                $description[] = "Interest: ₹" . number_format($totalInterest, 2);
+            }
+            if ($totalLateFees > 0) {
+                $description[] = "Late Fees: ₹" . number_format($totalLateFees, 2);
+            }
+            $descriptionText = implode(" | ", $description) . " (Loan #{$loan->id} settled)";
+
+            if ($loan->loan_type === 'lent') {
+                \Log::info('✅ CREATING INCOME RECORD');
+
+                // User LENT money → Interest + Late Fees = INCOME
+                $income = \App\Models\Income::create([
+                    'user_id' => $loan->user_id,
+                    'source' => "Interest & Late Fees from {$loan->party_name}",
+                    'amount' => $totalAmount,
+                    'income_date' => now()->format('Y-m-d'),
+                    'notes' => $descriptionText,
+                    'loan_id' => $loan->id,
+                ]);
+                
+                \Log::info('✅ INCOME CREATED SUCCESSFULLY', [
+                    'income_id' => $income->id,
+                    'amount' => $income->amount,
+                    'source' => $income->source,
+                ]);
+            } else {
+                \Log::info('✅ CREATING EXPENSE RECORD');
+
+                // User BORROWED money → Interest + Late Fees = EXPENSE
+                $expense = \App\Models\Expense::create([
+                    'user_id' => $loan->user_id,
+                    'description' => "Interest & Late Fees to {$loan->party_name}",
+                    'amount' => $totalAmount,
+                    'expense_date' => now()->format('Y-m-d'),
+                    'category' => 'Interest & Fees',
+                    'status' => 'approved',
+                    'notes' => $descriptionText,
+                    'loan_id' => $loan->id,
+                ]);
+                
+                \Log::info('✅ EXPENSE CREATED SUCCESSFULLY', [
+                    'expense_id' => $expense->id,
+                    'amount' => $expense->amount,
+                    'description' => $expense->description,
+                ]);
+            }
+
+            \Log::info('✅ INCOME/EXPENSE CREATION COMPLETE');
+        } else {
+            \Log::info('⚠️ NO INCOME/EXPENSE TO CREATE', [
+                'reason' => 'totalAmount = 0',
+                'total_interest' => $totalInterest,
+                'total_late_fees' => $totalLateFees,
+            ]);
+        }
+
+        DB::commit();
+
+        \Log::info('✅ TRANSACTION COMMITTED SUCCESSFULLY', [
+            'loan_id' => $loan->id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loan settled successfully! ' . ($totalAmount > 0 ? "₹{$totalAmount} recorded to " . ($loan->loan_type === 'lent' ? 'income' : 'expense') : 'No interest or fees to record.'),
+            'loan' => $loan->fresh(),
+            'amount_recorded' => $totalAmount,
+            'breakdown' => [
+                'interest' => $totalInterest,
+                'late_fees' => $totalLateFees,
+                'total' => $totalAmount,
+            ],
+        ]);
+
+    } catch (\Exception $e) {
+        DB::rollBack();
+        \Log::error('❌ SETTLEMENT FAILED', [
+            'loan_id' => $loan->id,
+            'error' => $e->getMessage(),
+            'trace' => $e->getTraceAsString(),
+        ]);
+        
+        return response()->json([
+            'success' => false,
+            'message' => 'Failed to settle loan: ' . $e->getMessage(),
+        ], 500);
+    }
+}
+
+    /**
+     * Add a payment to a specific loan.
+     * 
+     * ✅ IMPORTANT: Expects payment_date in 'Y-m-d' format
+     */
+public function storePayment(Request $request, Loan $loan)
+{
+    if ($loan->user_id !== Auth::id()) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Unauthorized'
+        ], 403);
+    }
+
+    if ($loan->status === 'completed') {
+        return response()->json([
+            'success' => false,
+            'message' => 'Cannot add payment to a completed loan.'
+        ], 422);
+    }
+
+    // ✅ OPTION B: Block payments if principal is already paid
+    if ($loan->remaining_balance <= 0) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Principal is fully paid. Please settle the loan to finalize interest and late fees.'
+        ], 422);
+    }
+
+    $validated = $request->validate([
+        'amount' => 'required|numeric|min:0.01',
+        'payment_date' => 'required|date_format:Y-m-d',
+        'notes' => 'nullable|string',
+    ]);
+
+    // ✅ Only allow payment up to remaining balance
+    if ($validated['amount'] > ($loan->remaining_balance + 1.0)) {
+        return response()->json([
+            'success' => false,
+            'message' => "Payment amount (₹{$validated['amount']}) cannot exceed the principal balance (₹{$loan->remaining_balance}).",
+        ], 422);
+    }
+
+    DB::beginTransaction();
+    try {
+        // ✅ Record the payment
+        LoanPayment::create([
+            'loan_id' => $loan->id,
+            'amount' => $validated['amount'],
+            'payment_date' => $validated['payment_date'],
+            'notes' => $validated['notes'],
+        ]);
+
+        // ✅ Deduct from principal only
+        $loan->remaining_balance -= $validated['amount'];
+        
+        if ($loan->remaining_balance < 0) {
+            $loan->remaining_balance = 0;
+        }
+        
+        $loan->save();
+        
+        DB::commit();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payment recorded successfully.',
+            'loan' => $loan->fresh('payments'),
+        ]);
+
+    } catch (\Exception $e) {
+        DB::rollBack();
+        \Log::error('Payment failed', ['error' => $e->getMessage()]);
+        
+        return response()->json([
+            'success' => false,
+            'message' => 'Failed to record payment: ' . $e->getMessage(),
+        ], 500);
+    }
+}
+
+    /**
+     * Create installments for a loan
+     */
+    public function createInstallments(Request $request, Loan $loan)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized'
+            ], 403);
+        }
+
+        if ($loan->installments()->count() > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Loan already has installments. Delete existing installments first.'
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'installment_count' => 'required|integer|min:2',
+            'frequency' => 'required|in:weekly,monthly',
+        ]);
+
+        $count = $validated['installment_count'];
+        $frequency = $validated['frequency'];
+        $installmentAmount = $loan->principal_amount / $count;
+        
+        // ✅ Parse loan_date as date only (no time)
+        $startDate = Carbon::parse($loan->loan_date)->startOfDay();
+        $installments = [];
+
+        DB::beginTransaction();
+        try {
+            for ($i = 1; $i <= $count; $i++) {
+                if ($frequency === 'weekly') {
+                    $dueDate = $startDate->copy()->addWeeks($i);
+                } else {
+                    $dueDate = $startDate->copy()->addMonths($i);
+                }
+
+                $installments[] = LoanInstallment::create([
+                    'loan_id' => $loan->id,
+                    'installment_number' => $i,
+                    'amount' => round($installmentAmount, 2),
+                    'due_date' => $dueDate->format('Y-m-d'), // ✅ Store as YYYY-MM-DD
+                    'status' => 'pending',
+                ]);
+            }
+
+            $loan->update([
+                'has_installments' => true,
+                'installment_count' => $count,
+                'installment_frequency' => $frequency,
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Installments created successfully',
+                'installments' => $installments,
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create installments: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Get all installments for a loan
+     */
+    public function getInstallments(Loan $loan)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized'
+            ], 403);
+        }
+
+        $installments = $loan->installments()->orderBy('installment_number')->get();
+
+        return response()->json([
+            'success' => true,
+            'installments' => $installments,
+        ]);
+    }
+
+    /**
+     * Pay an installment
+     */
+    public function payInstallment(Request $request, Loan $loan, LoanInstallment $installment)
+    {
+        if ($loan->user_id !== Auth::id()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized'
+            ], 403);
+        }
+
+        if ($installment->loan_id !== $loan->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Installment does not belong to this loan'
+            ], 400);
+        }
+
+        if ($installment->status === 'paid') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Installment is already paid'
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'payment_date' => 'nullable|date_format:Y-m-d', // ✅ Expects YYYY-MM-DD
+            'notes' => 'nullable|string',
+        ]);
+
+        $amount = $validated['amount'];
+        $paymentDate = $validated['payment_date'] ?? now()->format('Y-m-d');
+
+        DB::beginTransaction();
+        try {
+            $installment->paid_amount = ($installment->paid_amount ?? 0) + $amount;
+            
+            if ($installment->paid_amount >= $installment->amount) {
+                $installment->status = 'paid';
+                $installment->paid_date = $paymentDate;
+            }
+            
+            $installment->notes = $validated['notes'] ?? $installment->notes;
+            $installment->save();
+
+            $loan->remaining_balance -= $amount;
+            if ($loan->remaining_balance <= 0) {
+                $loan->status = 'completed';
+            }
+            $loan->save();
+
+            LoanPayment::create([
+                'loan_id' => $loan->id,
+                'amount' => $amount,
+                'payment_date' => $paymentDate,
+                'notes' => "Installment #{$installment->installment_number} payment",
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Installment payment recorded successfully',
+                'installment' => $installment->fresh(),
+            ]);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to record payment: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Get party history
+     */
+    public function getPartyHistory(Request $request)
+    {
+        $validated = $request->validate([
+            'party_name' => 'required|string',
+        ]);
+
+        $partyName = $validated['party_name'];
+        $user = Auth::user();
+
+        $loans = Loan::where('user_id', $user->id)
+                    ->where('party_name', 'LIKE', $partyName)
+                    ->with(['payments', 'installments'])
+                    ->orderBy('loan_date', 'desc')
+                    ->get();
+
+        $borrowed = $loans->where('loan_type', 'borrowed');
+        $lent = $loans->where('loan_type', 'lent');
+        
+        $stats = [
+            'party_name' => $partyName,
+            'total_loans' => $loans->count(),
+            'borrowed_count' => $borrowed->count(),
+            'lent_count' => $lent->count(),
+            'total_borrowed' => $borrowed->sum('principal_amount'),
+            'total_lent' => $lent->sum('principal_amount'),
+            'active_borrowed' => $borrowed->where('status', 'active')->sum('remaining_balance'),
+            'active_lent' => $lent->where('status', 'active')->sum('remaining_balance'),
+            'completed_count' => $loans->where('status', 'completed')->count(),
+            'overdue_count' => $loans->filter(function($loan) {
+                return $loan->isOverdue();
+            })->count(),
+        ];
+
+        return response()->json([
+            'success' => true,
+            'stats' => $stats,
+            'loans' => $loans,
+        ]);
+    }
+
+    /**
+ * Calculate total interest for a loan based on its settings
+ */
+private function calculateLoanInterest(Loan $loan): float
+{
+    if ($loan->interest_rate <= 0) {
+        return 0.0;
+    }
+
+    // Determine the duration in days
+    if ($loan->due_date) {
+        // If due date is set, use fixed duration (loan_date to due_date)
+        $loanDate = Carbon::parse($loan->loan_date)->startOfDay();
+        $dueDate = Carbon::parse($loan->due_date)->startOfDay();
+        $days = $dueDate->diffInDays($loanDate);
+    } else {
+        // If no due date, use actual duration (loan_date to today or completion)
+        $loanDate = Carbon::parse($loan->loan_date)->startOfDay();
+        $endDate = $loan->status === 'completed' && $loan->updated_at
+            ? Carbon::parse($loan->updated_at)->startOfDay()
+            : Carbon::today();
+        $days = $endDate->diffInDays($loanDate);
+    }
+
+    $years = $days / 365.0;
+    $principal = $loan->principal_amount;
+    $rate = $loan->interest_rate / 100;
+
+    // Calculate based on interest type
+    if ($loan->interest_type === 'compound') {
+        // Compound interest
+        $n = match($loan->compound_frequency) {
+            'monthly' => 12,
+            'quarterly' => 4,
+            'yearly' => 1,
+            default => 12,
+        };
+        
+        $amount = $principal * pow((1 + $rate / $n), $n * $years);
+        return $amount - $principal;
+    } else {
+        // Simple interest
+        if ($loan->interest_application === 'dynamic') {
+            // Calculate on remaining balance
+            return ($loan->remaining_balance * $rate * $years);
+        } else {
+            // Calculate on principal
+            return ($principal * $rate * $years);
+        }
+    }
+}
+
+}==== PasswordResetController.php ==== 
+<?php
+
+namespace App\Http\Controllers\api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+
+class PasswordResetController extends Controller
+{
+     public function sendResetLink(Request $request)
+    {
+        $request->validate(['email' => 'required|email']);
+
+        $status = Password::sendResetLink(
+            $request->only('email')
+        );
+
+        return $status === Password::RESET_LINK_SENT
+            ? response()->json(['status' => 'success', 'message' => __($status)])
+            : response()->json(['status' => 'error', 'message' => __($status)], 400);
+    }
+
+    // 2. Reset password (after user clicks link and sends new password via API)
+    public function resetPassword(Request $request)
+    {
+        $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|min:6|confirmed',
+        ]);
+
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function ($user, $password) {
+                $user->forceFill([
+                    'password' => Hash::make($password)
+                ])->save();
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? response()->json(['status' => 'success', 'message' => __($status)])
+            : response()->json(['status' => 'error', 'message' => __($status)], 400);
+    }
+}
+==== savingsContributionController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Saving;
+use App\Models\SavingsContribution;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class savingsContributionController extends Controller
+{
+    /**
+     * POST /api/savings/{goalId}/contributions
+     * Add a contribution to a savings goal
+     */
+    public function store(Request $request, $goalId)
+    {
+        $request->validate([
+            'amount' => 'required|numeric|min:1',
+            'date'   => 'required|date_format:Y-m-d',
+            'note'   => 'nullable|string|max:500',
+        ]);
+
+        $goal = Saving::where('id', $goalId)
+            ->where('user_id', Auth::id())
+            ->firstOrFail();
+
+        // ✅ Use transaction for data consistency
+        DB::beginTransaction();
+        try {
+            // Create contribution
+            $contribution = SavingsContribution::create([
+                'goal_id' => $goal->id,
+                'user_id' => Auth::id(),
+                'amount'  => $request->amount,
+                'date'    => $request->date,
+                'note'    => $request->note,
+            ]);
+
+            // Update current amount in goal
+            $goal->current_amount += $request->amount;
+            
+            // Check if goal is completed
+            if ($goal->current_amount >= $goal->target_amount) {
+                $goal->status = 'completed';
+            }
+            
+            $goal->save();
+
+            DB::commit();
+
+            // Refresh to get updated data
+            $contribution->refresh();
+            $goal->refresh();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Contribution added successfully',
+                'contribution' => $contribution,
+                'goal' => $goal
+            ]);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to add contribution: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+}==== savingsController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Saving;
+use Illuminate\Support\Facades\Auth;
+
+class savingsController extends Controller
+{
+    /**
+     * GET /api/savings
+     * List all savings goals of authenticated user
+     */
+    // public function index()
+    // {
+    //     $user = Auth::user();
+    //     $savings = Saving::where('user_id', $user->id)->get();
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'savings' => $savings
+    //     ]);
+    // }
+
+    // /**
+    //  * POST /api/savings
+    //  * Create a new savings goal
+    //  */
+    // public function store(Request $request)
+    // {
+    //     $validated = $request->validate([
+    //         'goal_name' => 'required|string|max:255',
+    //         'target_amount' => 'required|numeric|min:1',
+    //         'target_month' => 'required|date_format:Y-m',
+    //         // New fields
+    //         'category' => 'nullable|string|in:home,vehicle,travel,wedding,education,emergency,entertainment,investment,electronics,other',
+    //         'starting_amount' => 'nullable|numeric|min:0',
+    //         'contribution_frequency' => 'nullable|string|in:daily,weekly,monthly,quarterly,yearly',
+    //         'priority' => 'nullable|string|in:high,medium,low',
+    //         'reminder_enabled' => 'nullable|boolean',
+    //         'reminder_day' => 'nullable|integer|min:1|max:28',
+    //     ]);
+
+    //     $saving = Saving::create([
+    //         'user_id' => Auth::id(),
+    //         'goal_name' => $validated['goal_name'],
+    //         'target_amount' => $validated['target_amount'],
+    //         'target_month' => $validated['target_month'],
+    //         'current_amount' => $validated['starting_amount'] ?? 0,
+    //         'status' => 'active',
+    //         // New fields with defaults
+    //         'category' => $validated['category'] ?? 'other',
+    //         'starting_amount' => $validated['starting_amount'] ?? 0,
+    //         'contribution_frequency' => $validated['contribution_frequency'] ?? 'monthly',
+    //         'priority' => $validated['priority'] ?? 'medium',
+    //         'reminder_enabled' => $validated['reminder_enabled'] ?? false,
+    //         'reminder_day' => $validated['reminder_day'] ?? null,
+    //     ]);
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'message' => 'Savings goal created successfully',
+    //         'saving' => $saving
+    //     ]);
+    // }
+
+    // /**
+    //  * GET /api/savings/{id}
+    //  * Show details of a specific savings goal with contributions
+    //  */
+    // public function show($id)
+    // {
+    //     $saving = Saving::with('contributions')
+    //         ->where('id', $id)
+    //         ->where('user_id', Auth::id())
+    //         ->firstOrFail();
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'saving' => $saving
+    //     ]);
+    // }
+
+    // /**
+    //  * PUT /api/savings/{saving}
+    //  * Update a savings goal
+    //  */
+    // public function update(Request $request, Saving $saving)
+    // {
+    //     // Authorization Check
+    //     if ($request->user()->id !== $saving->user_id) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Unauthorized. You can only update your own savings goals.'
+    //         ], 403);
+    //     }
+        
+    //     // Validation
+    //     $validated = $request->validate([
+    //         'goal_name' => 'sometimes|required|string|max:255',
+    //         'target_amount' => 'sometimes|required|numeric|min:1',
+    //         'target_month' => 'sometimes|required|date_format:Y-m',
+    //         // New fields (all optional for updates)
+    //         'category' => 'sometimes|string|in:home,vehicle,travel,wedding,education,emergency,entertainment,investment,electronics,other',
+    //         'starting_amount' => 'sometimes|numeric|min:0',
+    //         'contribution_frequency' => 'sometimes|string|in:daily,weekly,monthly,quarterly,yearly',
+    //         'priority' => 'sometimes|string|in:high,medium,low',
+    //         'reminder_enabled' => 'sometimes|boolean',
+    //         'reminder_day' => 'sometimes|integer|min:1|max:28|nullable',
+    //     ]);
+        
+    //     // Update & Save
+    //     $saving->update($validated);
+        
+    //     // Refresh to get updated data
+    //     $saving->refresh();
+        
+    //     return response()->json([
+    //         'success' => true,
+    //         'message' => 'Savings goal updated successfully',
+    //         'saving' => $saving
+    //     ]);
+    // }
+
+    // /**
+    //  * DELETE /api/savings/{saving}
+    //  * Delete a savings goal
+    //  */
+    // public function destroy(Saving $saving)
+    // {
+    //     // Authorization Check
+    //     if (request()->user()->id !== $saving->user_id) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Unauthorized. You can only delete your own savings goals.'
+    //         ], 403);
+    //     }
+
+    //     try {
+    //         $saving->delete();
+            
+    //         return response()->json([
+    //             'success' => true,
+    //             'message' => 'Savings goal deleted successfully'
+    //         ], 200);
+    //     } catch (\Exception $e) {
+    //         return response()->json([
+    //             'success' => false,
+    //             'message' => 'Failed to delete savings goal'
+    //         ], 500);
+    //     }
+    // }
+
+       public function index()
+    {
+        $user = Auth::user();
+        $savings = Saving::where('user_id', $user->id)->get();
+
+        return response()->json([
+            'success' => true,
+            'savings' => $savings
+        ]);
+    }
+
+    /**
+     * POST /api/savings
+     * Create a new savings goal
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'goal_name' => 'required|string|max:255',
+            'target_amount' => 'required|numeric|min:1',
+            'target_month' => 'required|date_format:Y-m',
+            // New fields
+            'category' => 'nullable|string|in:home,vehicle,travel,wedding,education,emergency,entertainment,investment,electronics,other',
+            'starting_amount' => 'nullable|numeric|min:0',
+            'contribution_frequency' => 'nullable|string|in:daily,weekly,monthly,quarterly,yearly',
+            'priority' => 'nullable|string|in:high,medium,low',
+            'reminder_enabled' => 'nullable|boolean',
+            'reminder_day' => 'nullable|integer|min:1|max:28',
+        ]);
+
+        $saving = Saving::create([
+            'user_id' => Auth::id(),
+            'goal_name' => $validated['goal_name'],
+            'target_amount' => $validated['target_amount'],
+            'target_month' => $validated['target_month'],
+            'current_amount' => $validated['starting_amount'] ?? 0,
+            'status' => 'active',
+            // New fields with defaults
+            'category' => $validated['category'] ?? 'other',
+            'starting_amount' => $validated['starting_amount'] ?? 0,
+            'contribution_frequency' => $validated['contribution_frequency'] ?? 'monthly',
+            'priority' => $validated['priority'] ?? 'medium',
+            'reminder_enabled' => $validated['reminder_enabled'] ?? false,
+            'reminder_day' => $validated['reminder_day'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Savings goal created successfully',
+            'saving' => $saving
+        ]);
+    }
+
+    /**
+     * GET /api/savings/{id}
+     * Show details of a specific savings goal with contributions
+     */
+    public function show($id)
+    {
+        $saving = Saving::with('contributions')
+            ->where('id', $id)
+            ->where('user_id', Auth::id())
+            ->firstOrFail();
+
+        return response()->json([
+            'success' => true,
+            'saving' => $saving
+        ]);
+    }
+
+    /**
+     * PUT /api/savings/{saving}
+     * Update a savings goal
+     */
+    public function update(Request $request, Saving $saving)
+    {
+        // Authorization Check
+        if ($request->user()->id !== $saving->user_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. You can only update your own savings goals.'
+            ], 403);
+        }
+        
+        // Validation
+        $validated = $request->validate([
+            'goal_name' => 'sometimes|required|string|max:255',
+            'target_amount' => 'sometimes|required|numeric|min:1',
+            'target_month' => 'sometimes|required|date_format:Y-m',
+            // New fields (all optional for updates)
+            'category' => 'sometimes|string|in:home,vehicle,travel,wedding,education,emergency,entertainment,investment,electronics,other',
+            'starting_amount' => 'sometimes|numeric|min:0',
+            'contribution_frequency' => 'sometimes|string|in:daily,weekly,monthly,quarterly,yearly',
+            'priority' => 'sometimes|string|in:high,medium,low',
+            'reminder_enabled' => 'sometimes|boolean',
+            'reminder_day' => 'sometimes|integer|min:1|max:28|nullable',
+        ]);
+        
+        // Update & Save
+        $saving->update($validated);
+        
+        // Refresh to get updated data
+        $saving->refresh();
+        
+        return response()->json([
+            'success' => true,
+            'message' => 'Savings goal updated successfully',
+            'saving' => $saving
+        ]);
+    }
+
+    /**
+     * DELETE /api/savings/{saving}
+     * Delete a savings goal
+     */
+    public function destroy(Saving $saving)
+    {
+        // Authorization Check
+        if (request()->user()->id !== $saving->user_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. You can only delete your own savings goals.'
+            ], 403);
+        }
+
+        try {
+            $saving->delete();
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Savings goal deleted successfully'
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete savings goal'
+            ], 500);
+        }
+    }
+}==== SupportTicketController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\SupportTicket;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+
+class SupportTicketController extends Controller
+{
+    /**
+     * Get a list of all tickets for the authenticated user.
+     */
+    public function index()
+    {
+        $tickets = SupportTicket::where('user_id', Auth::id())
+            ->with('user') // Eager load user details
+            ->latest() // Order by most recently created
+            ->get();
+
+        return response()->json(['success' => true, 'tickets' => $tickets]);
+    }
+
+    /**
+     * Create a new support ticket.
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'subject' => 'required|string|min:5|max:255',
+            'initial_message' => 'required|string|min:10',
+        ]);
+
+        $ticket = SupportTicket::create([
+            'user_id' => Auth::id(),
+            'subject' => $validated['subject'],
+            'status' => 'open',
+        ]);
+        
+        // Find an admin user (we assume user with ID 1 is the admin for now)
+        // In a real app, you would have a more robust way to assign tickets.
+        $admin = \App\Models\User::find(9);
+        if (!$admin) {
+             return response()->json(['success' => false, 'message' => 'No admin user configured.'], 500);
+        }
+
+        // Create the first message for the ticket
+        $ticket->messages()->create([
+            'support_ticket_id' => $ticket->id,
+            'sender_id' => Auth::id(),
+            'receiver_id' => $admin->id, // Sending the message to the admin
+            'message' => $validated['initial_message'],
+        ]);
+
+        return response()->json(['success' => true, 'message' => 'Support ticket created.', 'ticket' => $ticket], 201);
+    }
+
+    /**
+     * Show a single ticket and all of its messages.
+     */
+    public function show(SupportTicket $ticket)
+    {
+        // Authorization check
+        if ($ticket->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        // Eager load the messages with the ticket
+        $ticket->load('messages.sender');
+
+        return response()->json(['success' => true, 'ticket' => $ticket]);
+    }
+}==== userChatController.php ==== 
+<?php
+
+namespace App\Http\Controllers\api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\Message;
+use App\Models\SupportTicket; // <-- Add this
+use Illuminate\Support\Facades\Auth;
+
+class userChatController extends Controller
+{
+    /**
+     * This method is now handled by SupportTicketController@show
+     * We can remove or leave it, but it won't be used by the app anymore.
+     * For cleanup, it's best to remove it.
+     */
+    // public function fetchUserMessages($adminId) { ... }
+
+    /**
+     * Send a new message to a specific support ticket.
+     */
+    public function sendMessage(Request $request, SupportTicket $ticket)
+    {
+        // Authorization check: ensure user owns the ticket
+        if ($ticket->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        $validated = $request->validate([
+            'message' => 'required|string|max:2000'
+        ]);
+        
+        // Find the admin (assuming ID 1)
+        $admin = \App\Models\User::find(5);
+        if (!$admin) {
+            return response()->json(['success' => false, 'message' => 'No admin user configured.'], 500);
+        }
+
+        $message = $ticket->messages()->create([
+            'support_ticket_id' => $ticket->id,
+            'sender_id' => Auth::id(),
+            'receiver_id' => $admin->id,
+            'message' => $validated['message'],
+        ]);
+        
+        // When a user replies, we can change the status back to 'open'
+        if ($ticket->status !== 'open') {
+            $ticket->status = 'open';
+            $ticket->save();
+        }
+
+        return response()->json([
+            'success' => true, 
+            'message' => 'Message sent.', 
+            'chat_message' => $message // Use a different key to avoid conflicts
+        ]);
+    }
+}==== userController.php ==== 
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
+class userController extends Controller
+{
+    // public function groups()
+    // {
+    //     $user = Auth::user();
+
+    //     $groups = $user->groups()
+    //         ->with(['users' => function ($userQuery) {
+    //             $userQuery->with('expenses');
+    //         }])
+    //         ->get();
+
+    //     $groups->each(function ($group) {
+    //         $group->users->each(function ($member) use ($group) {
+    //             $member->setRelation('expenses', 
+    //                 $member->expenses->where('group_id', $group->id)
+    //             );
+    //         });
+    //     });
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'groups' => $groups
+    //     ]);
+    // }
+    
+    // public function updateBudget(Request $request) {
+    //     $request->validate([
+    //     'total' => 'required|numeric|min:0',
+    //     'categories' => 'required|array',
+    //     'categories.*' => 'numeric|min:0', // Validates that each value in the categories map is a number
+    //     ]);
+        
+    //     $user = $request->user();
+        
+    //     // Directly save the validated JSON object to the user's budget column.
+    //     $user->budget = $request->all();
+    //     $user->save();
+        
+    //     return response()->json([
+    //     'success' => true,
+    //     'message' => 'Personal budget updated successfully',
+    //     'user' => $user // Return the full updated user object
+    //     ]);
+    //     }
+    // /**
+    //  * GET /api/user/analytics/monthly
+    //  */
+    // public function monthlyAnalytics()
+    // {
+    //     $user = Auth::user();
+    //     $personalExpenses = Expense::where('user_id', $user->id)
+    //         ->whereNull('group_id')
+    //         ->get();
+
+    //     $currentYear = Carbon::now()->year;
+    //     $expenseTrendLabels = [];
+    //     $expenseTrendData = [];
+
+    //     for ($month = 1; $month <= 12; $month++) {
+    //         $monthExpenses = $personalExpenses
+    //             ->where('expense_date', '>=', Carbon::create($currentYear, $month, 1))
+    //             ->where('expense_date', '<=', Carbon::create($currentYear, $month, Carbon::create($currentYear, $month, 1)->daysInMonth))
+    //             ->sum('amount');
+
+    //         $expenseTrendLabels[] = Carbon::create()->month($month)->format('M');
+    //         $expenseTrendData[] = $monthExpenses;
+    //     }
+
+    //     $categoryTotals = $personalExpenses
+    //         ->groupBy('category')
+    //         ->map(fn($expenses) => $expenses->sum('amount'));
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'expenseTrendLabels' => $expenseTrendLabels,
+    //         'expenseTrendData' => $expenseTrendData,
+    //         'categoryLabels' => $categoryTotals->keys(),
+    //         'categoryTotals' => $categoryTotals->values(),
+    //         'budget' => $user->personal_budget ?? 0,
+    //         'totalExpenses' => $personalExpenses->sum('amount')
+    //     ]);
+    // }
+
+    // /**
+    //  * GET /api/user/analytics/weekly
+    //  */
+    // public function weeklyAnalytics()
+    // {
+    //     $user = Auth::user();
+    //     $expenses = Expense::where('user_id', $user->id)
+    //         ->whereNull('group_id')
+    //         ->whereBetween('expense_date', [
+    //             Carbon::now()->startOfWeek(),
+    //             Carbon::now()->endOfWeek()
+    //         ])
+    //         ->get();
+
+    //     $weeklyGrouped = $expenses->groupBy(fn($e) => Carbon::parse($e->expense_date)->format('Y-m-d'));
+    //     $weeklyLabels = $weeklyGrouped->keys()->toArray();
+    //     $weeklyData = $weeklyGrouped->map(fn($day) => $day->sum('amount'))->values()->toArray();
+
+    //     $categoryGrouped = $expenses->groupBy('category');
+    //     $categoryLabels = $categoryGrouped->keys()->toArray();
+    //     $categoryTotals = $categoryGrouped->map(fn($c) => $c->sum('amount'))->values()->toArray();
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'weeklyLabels' => $weeklyLabels,
+    //         'weeklyData' => $weeklyData,
+    //         'categoryLabels' => $categoryLabels,
+    //         'categoryTotals' => $categoryTotals
+    //     ]);
+    // }
+
+    // /**
+    //  * GET /api/user/analytics/yearly
+    //  */
+    // public function yearlyAnalytics()
+    // {
+    //     $user = Auth::user();
+    //     $expenses = Expense::where('user_id', $user->id)
+    //         ->whereNull('group_id')
+    //         ->whereYear('expense_date', Carbon::now()->year)
+    //         ->get();
+
+    //     $labels = [];
+    //     $data = [];
+    //     $year = Carbon::now()->year;
+
+    //     for ($month = 1; $month <= 12; $month++) {
+    //         $monthExpenses = $expenses
+    //             ->filter(fn($e) => Carbon::parse($e->expense_date)->year == $year &&
+    //                               Carbon::parse($e->expense_date)->month == $month)
+    //             ->sum('amount');
+
+    //         $labels[] = Carbon::create()->month($month)->format('M');
+    //         $data[] = $monthExpenses;
+    //     }
+
+    //     $categoryTotals = $expenses->groupBy('category')->map(fn($cat) => $cat->sum('amount'));
+
+    //     return response()->json([
+    //         'success' => true,
+    //         'labels' => $labels,
+    //         'data' => $data,
+    //         'categoryLabels' => $categoryTotals->keys(),
+    //         'categoryData' => $categoryTotals->values()
+    //     ]);
+    // }
+
+      public function groups()
+    {
+        $user = Auth::user();
+
+        $groups = $user->groups()
+            ->with(['users' => function ($userQuery) {
+                $userQuery->with('expenses');
+            }])
+            ->get();
+
+        $groups->each(function ($group) {
+            $group->users->each(function ($member) use ($group) {
+                $member->setRelation('expenses', 
+                    $member->expenses->where('group_id', $group->id)
+                );
+            });
+        });
+
+        return response()->json([
+            'success' => true,
+            'groups' => $groups
+        ]);
+    }
+    
+    public function updateBudget(Request $request) {
+        $request->validate([
+        'total' => 'required|numeric|min:0',
+        'categories' => 'required|array',
+        'categories.*' => 'numeric|min:0', // Validates that each value in the categories map is a number
+        ]);
+        
+        $user = $request->user();
+        
+        // Directly save the validated JSON object to the user's budget column.
+        $user->budget = $request->all();
+        $user->save();
+        
+        return response()->json([
+        'success' => true,
+        'message' => 'Personal budget updated successfully',
+        'user' => $user // Return the full updated user object
+        ]);
+        }
+    /**
+     * GET /api/user/analytics/monthly
+     */
+    public function monthlyAnalytics()
+    {
+        $user = Auth::user();
+        $personalExpenses = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
+            ->get();
+
+        $currentYear = Carbon::now()->year;
+        $expenseTrendLabels = [];
+        $expenseTrendData = [];
+
+        for ($month = 1; $month <= 12; $month++) {
+            $monthExpenses = $personalExpenses
+                ->where('expense_date', '>=', Carbon::create($currentYear, $month, 1))
+                ->where('expense_date', '<=', Carbon::create($currentYear, $month, Carbon::create($currentYear, $month, 1)->daysInMonth))
+                ->sum('amount');
+
+            $expenseTrendLabels[] = Carbon::create()->month($month)->format('M');
+            $expenseTrendData[] = $monthExpenses;
+        }
+
+        $categoryTotals = $personalExpenses
+            ->groupBy('category')
+            ->map(fn($expenses) => $expenses->sum('amount'));
+
+        return response()->json([
+            'success' => true,
+            'expenseTrendLabels' => $expenseTrendLabels,
+            'expenseTrendData' => $expenseTrendData,
+            'categoryLabels' => $categoryTotals->keys(),
+            'categoryTotals' => $categoryTotals->values(),
+            'budget' => $user->personal_budget ?? 0,
+            'totalExpenses' => $personalExpenses->sum('amount')
+        ]);
+    }
+
+    /**
+     * GET /api/user/analytics/weekly
+     */
+    public function weeklyAnalytics()
+    {
+        $user = Auth::user();
+        $expenses = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
+            ->whereBetween('expense_date', [
+                Carbon::now()->startOfWeek(),
+                Carbon::now()->endOfWeek()
+            ])
+            ->get();
+
+        $weeklyGrouped = $expenses->groupBy(fn($e) => Carbon::parse($e->expense_date)->format('Y-m-d'));
+        $weeklyLabels = $weeklyGrouped->keys()->toArray();
+        $weeklyData = $weeklyGrouped->map(fn($day) => $day->sum('amount'))->values()->toArray();
+
+        $categoryGrouped = $expenses->groupBy('category');
+        $categoryLabels = $categoryGrouped->keys()->toArray();
+        $categoryTotals = $categoryGrouped->map(fn($c) => $c->sum('amount'))->values()->toArray();
+
+        return response()->json([
+            'success' => true,
+            'weeklyLabels' => $weeklyLabels,
+            'weeklyData' => $weeklyData,
+            'categoryLabels' => $categoryLabels,
+            'categoryTotals' => $categoryTotals
+        ]);
+    }
+
+    /**
+     * GET /api/user/analytics/yearly
+     */
+    public function yearlyAnalytics()
+    {
+        $user = Auth::user();
+        $expenses = Expense::where('user_id', $user->id)
+            ->whereNull('group_id')
+            ->whereYear('expense_date', Carbon::now()->year)
+            ->get();
+
+        $labels = [];
+        $data = [];
+        $year = Carbon::now()->year;
+
+        for ($month = 1; $month <= 12; $month++) {
+            $monthExpenses = $expenses
+                ->filter(fn($e) => Carbon::parse($e->expense_date)->year == $year &&
+                                  Carbon::parse($e->expense_date)->month == $month)
+                ->sum('amount');
+
+            $labels[] = Carbon::create()->month($month)->format('M');
+            $data[] = $monthExpenses;
+        }
+
+        $categoryTotals = $expenses->groupBy('category')->map(fn($cat) => $cat->sum('amount'));
+
+        return response()->json([
+            'success' => true,
+            'labels' => $labels,
+            'data' => $data,
+            'categoryLabels' => $categoryTotals->keys(),
+            'categoryData' => $categoryTotals->values()
+        ]);
+    }
+}

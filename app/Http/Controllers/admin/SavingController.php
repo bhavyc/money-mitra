@@ -9,12 +9,18 @@ use Illuminate\Http\Request;
 class SavingController extends Controller
 {
     // List all savings (for all users)
+    // public function index()
+    // {
+    //     $savings = Saving::with('user')->latest()->get();
+    //     return view('admin.savings.index', compact('savings'));
+    // }
+
     public function index()
     {
-        $savings = Saving::with('user')->latest()->get();
+        // 'user' ko load karein aur 'contributions' ka count lein
+        $savings = Saving::with('user')->withCount('contributions')->latest()->paginate(15);
         return view('admin.savings.index', compact('savings'));
     }
-
     // Show a single saving goal with contributions
     public function show($id)
     {

@@ -6,9 +6,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Carbon\Carbon;
 
 class User extends Authenticatable
 {
+  
+  
     use HasApiTokens, HasFactory, Notifiable;
 
     /**
@@ -22,9 +25,6 @@ class User extends Authenticatable
         'lent_total',
         'owed_total',
         'phone_number',
-        // 'personal_budget',
-        // 'budget_left',
-        // 'personal_carry_forward_balance',
         'firebase_uid',
         'dob',
         'budget',
@@ -33,6 +33,9 @@ class User extends Authenticatable
         'country',
         'city',
         'financial_goal',
+        'personal_budget',
+        'budget_left',
+        'avatar_config',
     ];
 
     /**
@@ -44,7 +47,7 @@ class User extends Authenticatable
     ];
 
     /**
-     * The attributes that should be cast.
+     * ✅ FIXED: The attributes that should be cast.
      */
     protected function casts(): array
     {
@@ -52,9 +55,22 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'budget' => 'array',
-            'dob' => 'date',
+            'dob' => 'date', // ✅ This will handle the conversion automatically
+            'lent_total' => 'decimal:2',
+            'owed_total' => 'decimal:2',
+            'avatar_config' => 'array',
         ];
     }
+
+    /**
+     * ✅ OVERRIDE: Custom serialization for dates to ensure YYYY-MM-DD format
+     */
+    protected function serializeDate(\DateTimeInterface $date): string
+    {
+        return $date->format('Y-m-d');
+    }
+
+    // ✅ REMOVED: getDobAttribute() - Let Laravel's casting handle it
 
     // ------------------- RELATIONS -------------------
 
@@ -89,6 +105,11 @@ class User extends Authenticatable
         return $this->hasMany(\App\Models\Investment::class);
     }
 
+    public function loans()
+    {
+        return $this->hasMany(\App\Models\Loan::class);
+    }
+
     // ------------------- HELPERS -------------------
 
     public function updateTotals()
@@ -105,4 +126,6 @@ class User extends Authenticatable
 
         $this->save();
     }
+
+     
 }

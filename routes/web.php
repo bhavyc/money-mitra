@@ -35,7 +35,9 @@ use App\Http\Controllers\InvestmentController;
 use  App\Http\Controllers\Admin\SavingController as AdminSavingController;
 use App\Http\Controllers\admin\SavingsContributionController as AdminSavingsContributionController;
  use App\Http\Controllers\Admin\IncomesController as AdminIncomeController;
- 
+use  App\Http\Controllers\Admin\adminLoanController;
+use App\Http\Controllers\Admin\investmentController as AdminInvestmentController;
+use App\Http\Controllers\admin\supportController as AdminSupportController;
 // chatbox
 // Route::middleware('auth')->get('account/chat/{userId?}', function ($userId = 1) { 
 //     // default admin ID = 1
@@ -221,13 +223,7 @@ Route::get('/weekly-expenses/{id}', [grController::class, 'weeklyExpenses'])
 Route::patch('/groups/{id}/budget', [grController::class, 'updateBudget'])
     ->name('user.groups.updateBudget');
 
-     Route::get('/users/{id}/personal-weekly-analytics', [adminUserController::class, 'personalWeeklyAnalytics'])
-    ->name('admin.users.personalWeeklyAnalytics');
-Route::get('/users/{id}/personal-monthly-analytics', [\App\Http\Controllers\admin\adminUserController::class, 'personalMonthlyAnalytics'])
-    ->name('admin.users.personalMonthlyAnalytics');
-
-    Route::get('/users/{id}/personal-yearly-analytics', [adminUserController::class, 'personalYearlyAnalytics'])
-    ->name('admin.users.personalYearlyAnalytics');
+    
 });
 
  Route::middleware('auth')->get('/my-feedbacks', function () {
@@ -253,8 +249,89 @@ Route::post('authenticate', [AdminLoginController::class, 'authenticate'])->name
     
 
     Route::group(['middleware' => 'admin.auth'], function () {
-       Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
+
+
+             
+
+        /**
+         * 2. Group Details Route
+         * Yeh route /admin/groups/{id} URL par group ki details dikhayega.
+         * Blade mein istemal: route('admin.groups.show', $group->id)
+         */
+        Route::get('groups/{group}', [AdminGroupController::class, 'show'])->name('admin.groups.show');
+
+        /**
+         * 3. Expense Details Route
+         * Yeh route /admin/expenses/{id} URL par expense ki details dikhayega.
+         * Blade mein istemal: route('admin.expenses.show', $expense->id)
+         */
+       
  
+        /**
+         * 4. Loan Details Route
+         * Yeh route /admin/loans/{id} URL par loan ki details dikhayega.
+         * Blade mein istemal: route('admin.loans.show', $loan->id)
+         */
+        Route::get('loans/{loan}', [adminLoanController::class, 'show'])->name('admin.loans.show');
+
+        /**
+         * 5. Investment Details Route
+         * Yeh route /admin/investments/{id} URL par investment ki details dikhayega.
+         * Blade mein istemal: route('admin.investments.show', $investment->id)
+         */
+        Route::get('investments/{investment}', [AdminInvestmentController::class, 'show'])->name('admin.investments.show');
+
+        /**
+         * 6. Income Details Route
+         * Yeh route /admin/incomes/{id} URL par income ki details dikhayega.
+         * Blade mein istemal: route('admin.incomes.show', $income->id)
+         */
+         
+
+        /**
+         * 7. Savings Goal Details Route
+         * Yeh route /admin/savings/{id} URL par saving goal ki details dikhayega.
+         * Blade mein istemal: route('admin.savings.show', $saving->id)
+         */
+         
+
+        /**
+         * 8. Support Ticket Details Route
+         * Yeh route /admin/support-tickets/{id} URL par support ticket ki details dikhayega.
+         * Blade mein istemal: route('admin.support.show', $ticket->id)
+         */
+         
+
+
+
+
+       Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
+    //   support
+    Route::get('support-tickets', [AdminSupportController::class, 'index'])->name('admin.support.index');
+Route::get('support-tickets/{ticket}', [AdminSupportController::class, 'show'])->name('admin.support.show');
+Route::post('support-tickets/{ticket}/reply', [AdminSupportController::class, 'reply'])->name('admin.support.reply');
+Route::post('support-tickets/{ticket}/close', [AdminSupportController::class, 'close'])->name('admin.support.close');
+// loan
+//    Route::get('/loans', [adminLoanController::class, 'index'])->name('admin.loans.index');
+//     Route::get('/loans/user/{id}', [adminLoanController::class, 'userLoans'])->name('admin.loans.user');
+//     Route::get('/loans/{id}', [adminLoanController::class, 'show'])->name('admin.loans.show');
+//     Route::delete('/loans/{id}', [adminLoanController::class, 'destroy'])->name('admin.loans.destroy');
+//     Route::post('/loans/{id}/payment', [adminLoanController::class, 'storePayment'])->name('admin.loans.payment');
+
+  Route::resource('loans', adminLoanController::class)->names('admin.loans');
+    
+    // Custom routes jo resource ka hissa nahi hain
+    Route::get('loans/user/{id}', [adminLoanController::class, 'userLoans'])->name('loans.user');
+    Route::post('loans/{loan}/payment', [adminLoanController::class, 'storePayment'])->name('loans.payment.store');
+
+// analytics
+  Route::get('/users/{id}/personal-weekly-analytics', [adminUserController::class, 'personalWeeklyAnalytics'])
+    ->name('admin.users.personalWeeklyAnalytics');
+Route::get('/users/{id}/personal-monthly-analytics', [\App\Http\Controllers\admin\adminUserController::class, 'personalMonthlyAnalytics'])
+    ->name('admin.users.personalMonthlyAnalytics');
+
+    Route::get('/users/{id}/personal-yearly-analytics', [adminUserController::class, 'personalYearlyAnalytics'])
+    ->name('admin.users.personalYearlyAnalytics');
         Route::get('/groups/{id}/users', [adminUserController::class, 'showGroupUsers'])->name('admin.groups.users');
 
 
@@ -280,7 +357,7 @@ Route::post('/messages', [chatController::class, 'sendAdminMessage'])->name('adm
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('admin.expenses.store');
     Route::get('/expenses/{id}/edit', [ExpenseController::class, 'edit'])->name('admin.expenses.edit');
     Route::put('/expenses/{id}', [ExpenseController::class, 'update'])->name('admin.expenses.update');
-    Route::delete('/expenses/{id}', [ExpenseController::class, 'destroy'])->name('admin.expenses.destroy');
+    Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('admin.expenses.destroy');
 // Groups
        Route::resource('groups', groupController::class)->names('admin.groups');
    
@@ -358,6 +435,22 @@ Route::post('/savings/{goalId}/contributions',
     Route::get('incomes/{income}/edit', [App\Http\Controllers\Admin\IncomeController::class, 'edit'])->name('admin.incomes.edit');
     Route::put('incomes/{income}', [App\Http\Controllers\Admin\IncomeController::class, 'update'])->name('admin.incomes.update');
     Route::delete('incomes/{income}', [App\Http\Controllers\Admin\IncomeController::class, 'destroy'])->name('admin.incomes.destroy');
+
+
+    // investments
+
+   Route::resource('investments', AdminInvestmentController::class)->names([
+            'index' => 'admin.investments.index',
+            'create' => 'admin.investments.create',
+            'store' => 'admin.investments.store',
+            'show' => 'admin.investments.show',
+            'edit' => 'admin.investments.edit',
+            'update' => 'admin.investments.update',
+            'destroy' => 'admin.investments.destroy',
+        ]);
+        
+ 
+      
 
      Route::get('/groups/{id}/yearly-analytics', [App\Http\Controllers\admin\groupController::class, 'yearlyAnalyticsGroup'])
         ->name('admin.groups.yearly_analytics_group');

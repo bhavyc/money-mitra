@@ -12,15 +12,17 @@ use App\Models\GroupMember;
 use Illuminate\Support\Facades\DB;
 
 class dashboardController extends Controller
-{
+{ 
+    
     public function index()
 {
+
     $totalUsers = User::count();
     $totalGroups = Group::count();
-   
+    
     $totalExpenses = Expense::count();
     $totalSplits = Split::count();
-
+    
     // Line Chart: Monthly Expense Trend banane ke liye 
     $monthlyExpenses = Expense::select(
         DB::raw("DATE_FORMAT(created_at, '%Y-%m') as month"),
@@ -32,7 +34,7 @@ class dashboardController extends Controller
 
     $expenseTrendLabels = $monthlyExpenses->pluck('month');
     $expenseTrendData = $monthlyExpenses->pluck('total');
-
+    
      
     $categorySummary = Expense::select('category', DB::raw('SUM(amount) as total'))
     ->groupBy('category')
@@ -41,8 +43,7 @@ class dashboardController extends Controller
 $categoryLabels = $categorySummary->pluck('category');
 $categoryData = $categorySummary->pluck('total');
 
-    
-
+     
     return view('admin.dashboard', compact(
         'totalUsers',
         'totalGroups',
@@ -53,5 +54,7 @@ $categoryData = $categorySummary->pluck('total');
         'categoryLabels',
         'categoryData'
     ));
-}
+
+} 
+
 }

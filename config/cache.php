@@ -3,7 +3,7 @@
 use Illuminate\Support\Str;
 
 return [
-
+    
     /*
     |--------------------------------------------------------------------------
     | Default Cache Store
@@ -14,7 +14,7 @@ return [
     | specified when running a cache operation inside the application.
     |
     */
-
+     
     'default' => env('CACHE_STORE', 'database'),
 
     /*
@@ -76,6 +76,7 @@ return [
             'connection' => env('REDIS_CACHE_CONNECTION', 'cache'),
             'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
         ],
+        
 
         'dynamodb' => [
             'driver' => 'dynamodb',
@@ -91,7 +92,7 @@ return [
         ],
 
     ],
-
+         
     /*
     |--------------------------------------------------------------------------
     | Cache Key Prefix
@@ -104,5 +105,5 @@ return [
     */
 
     'prefix' => env('CACHE_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-cache-'),
-
+     
 ];

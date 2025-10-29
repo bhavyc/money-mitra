@@ -377,14 +377,14 @@ public function store(Request $request)
         }
 
         // ✅ Deduct from User budget_left
-        $user = User::find($request->user_id);
-        if ($user && $user->budget_left < $request->amount) {
-            throw new \Exception("Personal budget not sufficient");
-        }
-        if ($user) {
-            $user->budget_left -= $request->amount;
-            $user->save();
-        }
+        // $user = User::find($request->user_id);
+        // if ($user && $user->budget_left < $request->amount) {
+        //     throw new \Exception("Personal budget not sufficient");
+        // }
+        // if ($user) {
+        //     $user->budget_left -= $request->amount;
+        //     $user->save();
+        // }
 
         // ✅ Handle Splits if group exists
         if ($request->group_id && !empty($request->splits)) {
@@ -525,34 +525,54 @@ public function store(Request $request)
     }
 
     // ---------------- DELETE EXPENSE ----------------
-    function destroy($id)
+    // function destroy($id)
+    // {
+    //     $expense = Expense::with('splits.user', 'group')->findOrFail($id);
+
+    //     $userIds = $expense->splits->pluck('user_id')->unique();
+
+    //     $expense->splits()->delete();
+    //     $group = $expense->group;
+    //     $expense->delete();
+
+    //     // ✅ Recalculate totals for all users involved
+    //     foreach ($userIds as $uid) {
+    //         if ($u = User::find($uid)) {
+    //             $u->updateTotals();
+    //         }
+    //     }
+
+    //     // ✅ Recalculate group carry forward
+    //     if ($group) {
+    //         $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
+    //         $carryForward = $totalExpenses - $group->budget;
+    //         $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
+    //         $group->save();
+    //     }
+
+    //     return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
+    // }
+  public function destroy(Expense $expense)
     {
-        $expense = Expense::with('splits.user', 'group')->findOrFail($id);
+        DB::beginTransaction();
+        try {
+            $involvedUserIds = $expense->splits()->pluck('user_id')->unique();
+            $expense->delete(); // Model event apne aap splits delete kar dega
 
-        $userIds = $expense->splits->pluck('user_id')->unique();
-
-        $expense->splits()->delete();
-        $group = $expense->group;
-        $expense->delete();
-
-        // ✅ Recalculate totals for all users involved
-        foreach ($userIds as $uid) {
-            if ($u = User::find($uid)) {
-                $u->updateTotals();
+            // Sabhi users ka total update karo
+            foreach ($involvedUserIds as $userId) {
+                if ($user = User::find($userId)) {
+                    $user->updateTotals();
+                }
             }
-        }
+            DB::commit();
+            return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
 
-        // ✅ Recalculate group carry forward
-        if ($group) {
-            $totalExpenses = $group->expenses()->where('status', '!=', 'rejected')->sum('amount');
-            $carryForward = $totalExpenses - $group->budget;
-            $group->carry_forward_balance = $carryForward > 0 ? $carryForward : 0;
-            $group->save();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return redirect()->back()->withErrors(['error' => $e->getMessage()]);
         }
-
-        return redirect()->route('admin.expenses.index')->with('success', 'Expense deleted successfully.');
     }
-
     // ---------------- AJAX: GET USERS BY GROUP ----------------
     public function getUsersByGroup($id)
     {
@@ -577,4 +597,17 @@ public function store(Request $request)
 
         return response()->json($groups);
     }
+
+ public function show($expenseId) // Change type-hint to a simple variable
+{
+    // Manually find the expense, or fail with a 404 error.
+    $expense = Expense::findOrFail($expenseId);
+
+    // Now, let's see what we found
+    dd($expense);
+
+    // The rest of your code...
+    $expense->load(['user', 'group', 'splits.user']);
+    return view('admin.expenses.show', compact('expense'));
+}
 }

@@ -5,6 +5,7 @@ namespace App\Providers;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Route;
 use App\Http\Middleware\SetLocale;  
+use Illuminate\Pagination\Paginator;
 class AppServiceProvider extends ServiceProvider
 {
     /**
@@ -25,7 +26,7 @@ class AppServiceProvider extends ServiceProvider
  
  
     app()->setLocale(session('locale', config('app.locale')));
- 
+   Paginator::useBootstrapFive();
 
     }
 }
